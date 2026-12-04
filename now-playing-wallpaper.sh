@@ -750,9 +750,10 @@ fetch_art() {
         size=$(stat -c %s -- "$src" 2>/dev/null || echo 0)
         (( size > 0 && size <= ART_MAX_BYTES )) && cp -- "$src" "$dest.part" 2>/dev/null || true
     else
+        # --max-filesize also stops transfers without a declared size (curl
+        # 8.4+); valid_art_file re-checks the size of what arrived.
         curl -s --fail --location --max-redirs 3 --proto '=http,https' --proto-redir '=https' \
-            --max-time 20 --max-filesize "$ART_MAX_BYTES" "$url" 2>/dev/null \
-            | head -c $(( ART_MAX_BYTES + 1 )) > "$dest.part" || true
+            --max-time 20 --max-filesize "$ART_MAX_BYTES" -o "$dest.part" "$url" 2>/dev/null || true
     fi
     if valid_art_file "$dest.part"; then
         mv "$dest.part" "$dest"
