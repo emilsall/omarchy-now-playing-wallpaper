@@ -213,6 +213,18 @@ user service, removes the theme hook, and clears plugin state and cached art.
 It does not modify your Hyprland monitor configuration or Omarchy's packaged
 files.
 
+If you already ran `omarchy plugin remove` without `uninstall.sh`, the service
+stays installed but inactive (it checks that the plugin still exists). Clean
+it up with:
+
+```sh
+systemctl --user disable --now omarchy-now-playing-wallpaper.service
+rm -f ~/.config/systemd/user/omarchy-now-playing-wallpaper.service \
+  ~/.config/omarchy/hooks/theme-set.d/now-playing-wallpaper-theme-hook.sh
+systemctl --user daemon-reload
+rm -rf ~/.local/state/omarchy/now-playing-wallpaper ~/.cache/omarchy/now-playing-wallpaper
+```
+
 ## How it works
 
 A small systemd user service polls MPRIS every two seconds through `playerctl`.
@@ -264,6 +276,7 @@ git diff --check
 ## Changelog
 v1.0.0 - forked from omarchy-spotify-wallpaper 1.4.8: works with any MPRIS player (YouTube Music, Apple Music, Tidal, Deezer, browsers, ...) with a Sources setting, and fetches the highest-resolution cover available (Apple Music originals, then Deezer, then the player's cover at its largest size) with an Artwork setting; the service also finds the widget in the bar's centerBegin / centerEnd sections
 v1.0.1 - installing no longer gets stuck when the shell restarts mid-install (the service file is written last, so an interrupted setup is retried)
+v1.0.2 - removing the plugin with only `omarchy plugin remove` no longer leaves a service that restarts every 5 seconds forever; the README covers cleaning up after it
 
 The changelog of the Spotify-only plugin (v1.0.0–v1.4.8) is in that
 [repository](https://github.com/emilsall/omarchy-spotify-wallpaper#changelog).

@@ -2,6 +2,10 @@
 Description=Omarchy Now Playing Wallpaper (album art of any MPRIS player)
 After=graphical-session.target
 Wants=graphical-session.target
+# `omarchy plugin remove` deletes the plugin folder without running
+# uninstall.sh. Skip the unit then, rather than failing and restarting it every
+# few seconds forever (RestartSec never trips the start limit).
+ConditionPathExists=%h/.config/omarchy/plugins/emilsall.now-playing-wallpaper/now-playing-wallpaper.sh
 
 [Service]
 Type=simple
