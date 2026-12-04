@@ -27,13 +27,22 @@ BarWidget {
     return decodeURIComponent(Qt.resolvedUrl(name).toString().replace(/^file:\/\//, ""))
   }
 
+  // Called only from the panel's setup button: installs the user service and
+  // theme hook, and missing packages through pkexec (polkit prompt).
   function runInstall() {
     if (installProc.running) return
     root.installing = true
     root.installOutput = ""
-    // --install-deps routes missing packages through pkexec (polkit prompt).
     installProc.command = ["/usr/bin/bash", pluginFile("install.sh"), "--install-deps"]
     installProc.running = true
+  }
+
+  // Read-only: reports missing packages so the panel can say what setup
+  // will install. Changes nothing and never asks for a password.
+  function checkSetup() {
+    if (checkProc.running || installProc.running) return
+    checkProc.command = ["/usr/bin/bash", pluginFile("install.sh"), "--check"]
+    checkProc.running = true
   }
 
   FileView {
@@ -47,15 +56,20 @@ BarWidget {
     }
     onLoadFailed: {
       root.serviceInstalled = false
-      // Auto-install only on the initial check (widget load). A later failure
-      // means the unit was removed deliberately (uninstall.sh) — show the
-      // setup section in the panel, but don't fight the user by reinstalling.
-      if (!root.setupChecked) {
-        root.setupChecked = true
-        Qt.callLater(root.runInstall)
-      }
+      root.setupChecked = true
+      // Nothing is installed without the user's click in the panel.
+      Qt.callLater(root.checkSetup)
     }
     onFileChanged: reload()
+  }
+
+  Process {
+    id: checkProc
+    stderr: StdioCollector { id: checkStderr; waitForEnd: true }
+    onExited: function(exitCode) {
+      var m = /Missing dependencies:\s*(.+)/.exec(checkStderr.text)
+      root.depsMissing = exitCode === 2 && m ? String(m[1]).trim() : ""
+    }
   }
 
   Process {
@@ -147,7 +161,7 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     iconComponent: iconComponent
-    dimmed: !root.enabled
+    dimmed: !root.enabled || !root.serviceInstalled
     tooltipText: !root.serviceInstalled
       ? (root.depsMissing !== ""
          ? "Now Playing Wallpaper \u00B7 Dependencies required"

@@ -10,11 +10,12 @@ It works with **any MPRIS player**: Spotify (official client or
 Apple Music, Tidal and Deezer, whether you use a desktop app (tidal-hifi,
 Cider, Pear Desktop, ...) or the web player in a browser or Omarchy web app.
 
-It also fetches the **highest-resolution cover it can find**. Players only
-hand out small covers (Spotify 640 px, browsers a 96–150 px thumbnail), so the
-plugin looks the album up on Apple Music's catalogue, which has the original
-masters at up to 4000 × 4000 px, then on Deezer (1900 px), whichever service
-is actually playing.
+Players only hand out small covers (Spotify 640 px, browsers a 96–150 px
+thumbnail). Turn on **Highest resolution** and the plugin looks the album up
+on Apple Music's catalogue, which has the original masters at up to
+4000 × 4000 px, then on Deezer (1900 px), whichever service is actually
+playing. It is off by default because it sends the artist and album name to
+those services (see [Privacy](#privacy)).
 
 This is the successor to
 [omarchy-spotify-wallpaper](https://github.com/emilsall/omarchy-spotify-wallpaper),
@@ -23,8 +24,8 @@ which only followed Spotify.
 ## Features
 
 - Album art of any player becomes the desktop wallpaper while music plays
-- Highest-resolution artwork: original covers from Apple Music, then Deezer,
-  then the player's own cover at the largest size its server offers
+- The player's cover at the largest size its server offers, or, opt-in,
+  original covers from Apple Music, then Deezer
 - **Sources**: only music players (anything that reports an album, which
   ignores browser videos) or any media at all
 - Icon placement can be switched between the left, centre, and right Omarchy
@@ -87,13 +88,13 @@ omarchy plugin add https://github.com/emilsall/omarchy-now-playing-wallpaper.git
 Omarchy clones and validates the plugin, enables its bar widget, and stores it
 at `~/.config/omarchy/plugins/emilsall.now-playing-wallpaper`.
 
-When the widget first loads, it runs the bundled installer if the user service
-is missing. The installer enables `omarchy-now-playing-wallpaper.service` and
-installs the Omarchy `theme-set` hook. If any required packages
-(`playerctl`, `jq`, `imagemagick`, `curl`) are missing, the settings panel
-shows a **DEPENDENCIES REQUIRED** section with an install button — clicking it
-prompts for your password through Omarchy's polkit agent and installs the
-packages, then completes the service setup.
+Nothing is set up until you ask for it. Click the widget's icon (dimmed until
+setup is done) to open its panel, and click **Install background service**.
+That enables the `omarchy-now-playing-wallpaper.service` user service and
+installs the Omarchy `theme-set` hook. If any required packages (`playerctl`,
+`jq`, `imagemagick`, `curl`) are missing, the panel says so under
+**DEPENDENCIES REQUIRED**, and the same button installs them first, asking for
+your password through Omarchy's polkit agent.
 
 Manual setup or repair:
 
@@ -130,7 +131,7 @@ icon to quickly toggle the plugin on/off.
 | Enabled | Master on/off. Turning it off removes the album-art layer and reveals the normal Omarchy wallpaper. |
 | Target monitor | The dropdown lists `auto`, `all`, and every currently connected Hyprland output. `auto` resolves to the focused monitor whenever album art is generated; `all` displays it on every monitor; a named output such as `DP-1` pins it there while other monitors keep their normal Omarchy wallpaper. If a pinned output is unavailable, the next update falls back to the focused output without overwriting the saved selection. |
 | Sources | **Music players** (default): any player that reports an album, desktop app or browser. A browser tab playing a video has no album and is ignored. **Any media**: every playing MPRIS player. |
-| Artwork | **Highest resolution** (default): look up the original cover on Apple Music, then Deezer, falling back to the player's cover. **From player**: only the player's own cover, at the largest size its image server offers; no lookups. See [Privacy](#privacy). |
+| Artwork | **From player** (default): only the player's own cover, at the largest size its image server offers; nothing is sent to other services. **Highest resolution** (opt-in): look up the original cover on Apple Music, then Deezer, falling back to the player's cover. See [Privacy](#privacy). |
 | Crop mode | Fullscreen (center-crop fill), Centered (adjustable percentage of the shortest screen dimension), or Native (original art size, shrunk to fit if larger than the screen) — centered modes letterbox on the theme background color. |
 | Artwork size | In Centered mode, choose 10–100% of the screen's shorter side. Defaults to 75%; saves and applies when the slider is released. |
 | Show track info | Overlay artist, album, and track title using theme colors and the current Omarchy font. |
@@ -165,11 +166,16 @@ album, so each album is looked up once.
 
 ### Privacy
 
-**Highest resolution** sends the playing artist and album name (never the
-track, your account or anything else) to Apple's public iTunes Search API and,
-if Apple has no match, to Deezer's public API. Choose **From player** to keep
-all lookups off; the plugin then only downloads the cover from the URL the
-player itself provides.
+By default (**From player**) the plugin only downloads the cover from the URL
+the player itself provides. **Highest resolution** is opt-in: it sends the
+playing artist and album name (never the track, your account or anything
+else) to Apple's public iTunes Search API and, if Apple has no match or only a
+small cover, to Deezer's public API.
+
+Covers are accepted only as JPEG, PNG or WebP of at most 25 MB and
+10000 × 10000 px, over HTTPS (or HTTP from the player's own URL, never
+redirected to plain HTTP). Only images the plugin rendered itself are handed
+to the shell's wallpaper layer.
 
 ## Troubleshooting
 
@@ -296,6 +302,7 @@ v1.0.1 - installing no longer gets stuck when the shell restarts mid-install (th
 v1.0.2 - removing the plugin with only `omarchy plugin remove` no longer leaves a service that restarts every 5 seconds forever; the README covers cleaning up after it
 v1.0.3 - Native mode shrinks covers larger than the screen instead of cropping them to a slice; when Apple's cover is small (some older albums are only 600 px), Deezer is checked too and the larger cover wins; new screenshots
 v1.0.4 - Album art stays cached between plays (30 days, 500 MB) instead of being cleared on every pause, and theme switches no longer discard renders; switching tracks is faster: the blur is computed at reduced resolution (about 4× faster), and tracks from the same album reuse the rendered background and only redraw the text
+v1.0.5 - Nothing is installed until you click the setup button in the panel (loading the widget only checks for missing packages); artwork comes from the player by default, and looking covers up on Apple Music and Deezer is opt-in; covers must be JPEG, PNG or WebP under 25 MB and 10000 px, downloads never redirect to plain HTTP, and only wallpapers the plugin rendered reach the shell
 
 The changelog of the Spotify-only plugin (v1.0.0–v1.4.8) is in that
 [repository](https://github.com/emilsall/omarchy-spotify-wallpaper#changelog).

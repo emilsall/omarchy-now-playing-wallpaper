@@ -1,7 +1,7 @@
 #!/bin/bash
 # now-playing-wallpaper.sh — Render the album art of whatever is playing (any
 # MPRIS player: Spotify, YouTube Music, Apple Music, Tidal, Deezer, browsers...)
-# onto the selected monitor layer, fetching the highest-resolution cover it can.
+# onto the selected monitor layer, optionally fetching the highest-resolution cover.
 # Reads settings from ~/.config/omarchy/shell.json (the source of truth).
 # Settings: enabled, cropMode, artworkSize, showTrackInfo, resetOnClose,
 #           blurEffect, targetMonitor, sources, artworkSource
@@ -16,6 +16,11 @@ PLUGIN_ID="$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")"
 # a manual service restart. The main loop re-execs when the file changes.
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 SELF_MTIME="$(stat -c %Y "$SELF" 2>/dev/null || echo 0)"
+
+# Bound what ImageMagick may allocate or spend on any one image. Covers are
+# also checked before decoding (valid_art_file); these catch the rest.
+export MAGICK_WIDTH_LIMIT=16384 MAGICK_HEIGHT_LIMIT=16384 MAGICK_AREA_LIMIT=256MP \
+       MAGICK_MEMORY_LIMIT=1GiB MAGICK_MAP_LIMIT=2GiB MAGICK_DISK_LIMIT=2GiB MAGICK_TIME_LIMIT=60
 
 STATE_DIR="$HOME/.local/state/omarchy/now-playing-wallpaper"
 CACHE_DIR="$HOME/.cache/omarchy/now-playing-wallpaper"
@@ -113,7 +118,7 @@ read_config() {
     local target_monitor="auto"
     local artwork_size=75
     local sources="music"
-    local artwork_source="best"
+    local artwork_source="player"
     if [[ -f "$SHELL_JSON" ]]; then
         local line
         line=$(jq -r --arg id "$PLUGIN_ID" '
@@ -123,7 +128,7 @@ read_config() {
                (.showTrackInfo // "On"), (.resetOnClose // "On"), (.blurEffect // "Off"),
                (.targetMonitor // "auto"),
                ((.artworkSize // 75) | tonumber? // 75 | round | if . < 10 then 10 elif . > 100 then 100 else . end),
-               (.sources // "music"), (.artworkSource // "best")] | @tsv
+               (.sources // "music"), (.artworkSource // "player")] | @tsv
         ' "$SHELL_JSON" 2>/dev/null || true)
         if [[ -n "$line" ]]; then
             IFS=$'\t' read -r enabled crop_mode show_track_info reset_on_close blur_effect target_monitor artwork_size sources artwork_source <<< "$line"
@@ -134,7 +139,9 @@ read_config() {
     [[ "$reset_on_close" == "On" || "$reset_on_close" == "true" ]] && reset_on_close="true" || reset_on_close="false"
     [[ "$blur_effect" == "On" || "$blur_effect" == "true" ]] && blur_effect="true" || blur_effect="false"
     [[ "$sources" == "any" ]] || sources="music"
-    [[ "$artwork_source" == "player" ]] || artwork_source="best"
+    case "$crop_mode" in fullscreen|centered-75|centered-native) ;; *) crop_mode="fullscreen" ;; esac
+    # Catalogue lookups send artist and album to Apple and Deezer: opt-in only.
+    [[ "$artwork_source" == "best" ]] || artwork_source="player"
     printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$enabled" "$crop_mode" "$show_track_info" "$reset_on_close" "$blur_effect" "$target_monitor" "$artwork_size" "$sources" "$artwork_source"
 }
 
@@ -369,10 +376,10 @@ process_image() {
     if [[ -f "$base" ]]; then
         touch "$base"
     elif ! magick "${magick_args[@]}" -quality 92 "$base" 2>/dev/null; then
+        # Only images rendered here go to the shell, never the raw cover.
         rm -f "$base"
-        log "Warning: image processing failed, using raw art"
-        printf '%s' "$input"
-        return
+        log "Warning: could not render the album art"
+        return 0
     fi
     local output="$base"
 
@@ -578,7 +585,7 @@ store_country() {
 lookup_apple() {
     local artist="$1" album="$2" country json url
     for country in $(store_country) us; do
-        json=$(curl -s --fail --max-time 6 -G 'https://itunes.apple.com/search' \
+        json=$(curl -s --fail --proto '=https' --max-filesize 2000000 --max-time 6 -G 'https://itunes.apple.com/search' \
             --data-urlencode "term=$(search_term "$artist" "$album")" \
             --data-urlencode entity=album --data-urlencode limit=25 \
             --data-urlencode "country=$country" 2>/dev/null) || return 2
@@ -599,7 +606,7 @@ lookup_apple() {
 
 lookup_deezer() {
     local artist="$1" album="$2" json url
-    json=$(curl -s --fail --max-time 6 -G 'https://api.deezer.com/search/album' \
+    json=$(curl -s --fail --proto '=https' --max-filesize 2000000 --max-time 6 -G 'https://api.deezer.com/search/album' \
         --data-urlencode "q=$(search_term "$artist" "$album")" \
         --data-urlencode limit=25 2>/dev/null) || return 2
     url=$(jq -r --arg artist "$artist" --arg album "$album" "$JQ_MATCH"'
@@ -672,37 +679,95 @@ upgrade_art_url() {
 
 # Download an image into the cache (keyed by URL) and print its path.
 # Partial or non-image responses are discarded.
-fetch_art() {
-    local url="$1" hash dest
-    if [[ "$url" == file://* ]]; then
-        dest="${url#file://}"
-        [[ -f "$dest" ]] && printf '%s' "$dest"
-        return 0
+# Covers are accepted only as JPEG, PNG or WebP of at most ART_MAX_BYTES and
+# ART_MAX_SIDE px a side, and are decoded with the decoder for that format
+# only, never one ImageMagick guesses from the content.
+ART_MAX_BYTES=$(( 25 * 1024 * 1024 ))
+ART_MAX_SIDE=10000
+
+# Prints JPEG, PNG or WEBP when the file starts with that format's signature.
+image_format() {
+    local sig
+    sig=$(head -c 12 -- "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    case "$sig" in
+        ffd8ff*) echo JPEG ;;
+        89504e470d0a1a0a*) echo PNG ;;
+        52494646????????57454250) echo WEBP ;;
+        *) return 1 ;;
+    esac
+}
+
+# "FORMAT:path", which makes ImageMagick use exactly that decoder.
+image_ref() {
+    local fmt
+    fmt=$(image_format "$1") || return 1
+    printf '%s:%s' "$fmt" "$1"
+}
+
+# Width and height from the image header (no full decode), or "0 0".
+image_dims() {
+    local ref w=0 h=0
+    if ref=$(image_ref "$1"); then
+        read -r w h < <(magick identify -ping -format '%w %h\n' "$ref" 2>/dev/null) || true
     fi
-    [[ "$url" == https://* || "$url" == http://* ]] || return 0
-    hash=$(printf '%s' "$url" | md5sum | cut -d' ' -f1)
-    dest="$CACHE_DIR/${hash}.jpg"
+    printf '%d %d' "${w:-0}" "${h:-0}"
+}
+
+valid_art_file() {
+    local file="$1" size w h
+    [[ -f "$file" ]] || return 1
+    size=$(stat -c %s -- "$file" 2>/dev/null) || return 1
+    (( size > 0 && size <= ART_MAX_BYTES )) || return 1
+    read -r w h <<< "$(image_dims "$file")"
+    (( w > 0 && h > 0 && w <= ART_MAX_SIDE && h <= ART_MAX_SIDE ))
+}
+
+# Copy a cover into the cache and print its path there, or print nothing.
+# Remote covers: http or https from the player, redirects to https only, at
+# most ART_MAX_BYTES. Local covers (browsers write their thumbnail to /tmp)
+# are copied first, so the decoders only ever read a checked copy that
+# cannot change underneath them.
+fetch_art() {
+    local url="$1" key="$1" src="" dest
+    case "$url" in
+        file://*)
+            src="${url#file://}"
+            [[ -f "$src" ]] || return 0
+            # The same path may be rewritten with new art: key on the file too.
+            key="$url|$(stat -c '%Y %s' -- "$src" 2>/dev/null)"
+            ;;
+        https://*|http://*) ;;
+        *) return 0 ;;
+    esac
+    dest="$CACHE_DIR/$(printf '%s' "$key" | md5sum | cut -d' ' -f1).jpg"
     if [[ -f "$dest" ]]; then
         touch "$dest"   # recently used: kept by prune_art_cache
-    else
-        curl -sL --fail --max-time 20 "$url" -o "$dest.part" 2>/dev/null \
-            && magick identify "$dest.part" >/dev/null 2>&1 \
-            && mv "$dest.part" "$dest"
-        rm -f "$dest.part"
+        printf '%s' "$dest"
+        return 0
     fi
-    [[ -f "$dest" ]] && printf '%s' "$dest"
+    if [[ -n "$src" ]]; then
+        local size
+        size=$(stat -c %s -- "$src" 2>/dev/null || echo 0)
+        (( size > 0 && size <= ART_MAX_BYTES )) && cp -- "$src" "$dest.part" 2>/dev/null || true
+    else
+        curl -s --fail --location --max-redirs 3 --proto '=http,https' --proto-redir '=https' \
+            --max-time 20 --max-filesize "$ART_MAX_BYTES" "$url" 2>/dev/null \
+            | head -c $(( ART_MAX_BYTES + 1 )) > "$dest.part" || true
+    fi
+    if valid_art_file "$dest.part"; then
+        mv "$dest.part" "$dest"
+        printf '%s' "$dest"
+    fi
+    rm -f "$dest.part"
     return 0
 }
 
 # Shorter side in px of the image at a URL (downloading it into the cache), or 0.
 art_min_side() {
-    local path
+    local path="" w=0 h=0
     [[ -n "$1" ]] && path=$(fetch_art "$1")
-    if [[ -n "${path:-}" ]]; then
-        magick identify -format '%[fx:min(w,h)]' "$path" 2>/dev/null || echo 0
-    else
-        echo 0
-    fi
+    [[ -n "$path" ]] && read -r w h <<< "$(image_dims "$path")"
+    echo $(( w < h ? w : h ))
 }
 
 # Downloaded covers and rendered wallpapers are kept so that coming back to
@@ -756,7 +821,7 @@ set_album_art() {
     local title="$7"
     local target_monitor="$8"
     local artwork_size="${9:-75}"
-    local artwork_source="${10:-best}"
+    local artwork_source="${10:-player}"
 
     local track_key="${art_url}|${artist}|${album}|${title}"
     local settings_key="${crop_mode}_${blur_effect}_${show_info}_${target_monitor}_${artwork_size}_${artwork_source}"
@@ -781,13 +846,17 @@ set_album_art() {
         log "Warning: no usable album art for $title - $artist ($art_url)"
         return
     fi
-    local raw_dest="$ART_PATH"
+    local raw_dest="$ART_PATH" raw_ref
+    if ! raw_ref=$(image_ref "$raw_dest"); then
+        log "Warning: unsupported album art for $title - $artist"
+        return
+    fi
 
     if [[ -n "$raw_dest" ]] && [[ -f "$raw_dest" ]]; then
         local url_hash
         url_hash=$(printf '%s' "$ART_SOURCE_URL" | md5sum | cut -d' ' -f1)
         local final_dest
-        final_dest=$(process_image "$raw_dest" "$crop_mode" "$url_hash" "$show_info" "$artist" "$album" "$title" "$blur_effect" "$target_monitor" "$artwork_size")
+        final_dest=$(process_image "$raw_ref" "$crop_mode" "$url_hash" "$show_info" "$artist" "$album" "$title" "$blur_effect" "$target_monitor" "$artwork_size")
         if [[ -n "$final_dest" ]] && [[ -f "$final_dest" ]]; then
             jq -n --arg path "$final_dest" --arg monitor "$target_monitor" \
                 '{path: $path, monitor: $monitor}' > "$ACTIVE_WALLPAPER_FILE.tmp"
@@ -795,7 +864,7 @@ set_album_art() {
             printf '%s' "$art_url" > "$LAST_ART_FILE"
             printf '%s' "$settings_key" > "$LAST_SETTINGS_FILE"
             printf '%s' "$track_key" > "$LAST_TRACK_FILE"
-            log "Set album art as wallpaper on $target_monitor: $title - $artist ($(magick identify -format '%wx%h' "$raw_dest" 2>/dev/null) from ${ART_SOURCE_URL%%\?*}; crop: $crop_mode, info: $show_info, blur: $blur_effect; $(( (${EPOCHREALTIME//[.,]/} - ${started//[.,]/}) / 1000 )) ms)"
+            log "Set album art as wallpaper on $target_monitor: $title - $artist ($(image_dims "$raw_dest" | tr ' ' x) from ${ART_SOURCE_URL%%\?*}; crop: $crop_mode, info: $show_info, blur: $blur_effect; $(( (${EPOCHREALTIME//[.,]/} - ${started//[.,]/}) / 1000 )) ms)"
             # Keep the global background layer on the theme wallpaper: after
             # a shell restart mid-playback the background service picks up the
             # art symlink at startup and would paint the art on every monitor.

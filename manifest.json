@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "emilsall.now-playing-wallpaper",
   "name": "Now Playing Wallpaper",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "author": "Emil Sall",
   "license": "MIT",
   "description": "Show the album art of whatever is playing (Spotify, YouTube Music, Apple Music, Tidal, Deezer, any MPRIS player) as your desktop wallpaper, at the highest resolution available, with multi-monitor targeting, crop modes, blur, and track info.",
@@ -16,7 +16,7 @@
   },
   "barWidget": {
     "displayName": "Now Playing Wallpaper",
-    "description": "Album art of any player as wallpaper, at the highest available resolution, with multi-monitor targeting, crop modes, blur, and track info.",
+    "description": "Album art of any player as wallpaper, optionally at the highest resolution available, with multi-monitor targeting, crop modes, blur, and track info.",
     "category": "Media",
     "allowMultiple": false,
     "defaultSection": "left",
@@ -30,7 +30,7 @@
       "targetMonitor": "auto",
       "barSection": "left",
       "sources": "music",
-      "artworkSource": "best"
+      "artworkSource": "player"
     },
     "schema": [
       {
@@ -79,11 +79,11 @@
         "type": "enum",
         "label": "Artwork",
         "options": [
-          "best",
-          "player"
+          "player",
+          "best"
         ],
-        "defaultValue": "best",
-        "description": "best: look up the original cover on Apple Music, then Deezer (sends artist and album name), falling back to the player's art. player: only the player's own art."
+        "defaultValue": "player",
+        "description": "player (default): only the player's own art, nothing is sent anywhere else. best: opt in to looking up the original cover on Apple Music, then Deezer, which sends them the artist and album name; falls back to the player's art."
       },
       {
         "key": "cropMode",

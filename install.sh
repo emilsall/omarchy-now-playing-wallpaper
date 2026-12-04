@@ -6,8 +6,12 @@
 # user service that watches music playback, and a theme-set hook that keeps
 # the restorable wallpaper reference current.
 #
+# With --check it only reports whether dependencies are missing and changes
+# nothing; the bar widget runs that on load and installs only when the user
+# clicks the setup button in its panel.
+#
 # Exit codes:
-#   0  service installed (or already present and refreshed)
+#   0  service installed (or already present and refreshed); --check: ready
 #   2  dependencies missing and --install-deps was not given
 #   1  dependency installation canceled/failed, or other setup failure
 set -euo pipefail
@@ -18,15 +22,15 @@ SERVICE_NAME="omarchy-now-playing-wallpaper.service"
 SERVICE_DIR="$HOME/.config/systemd/user"
 
 INSTALL_DEPS=false
+CHECK_ONLY=false
 for arg in "$@"; do
   case "$arg" in
     --install-deps) INSTALL_DEPS=true ;;
-    --help) echo "Usage: install.sh [--install-deps]"; exit 0 ;;
+    --check) CHECK_ONLY=true ;;
+    --help) echo "Usage: install.sh [--install-deps | --check]"; exit 0 ;;
     *) echo "Unknown argument: $arg" >&2; exit 1 ;;
   esac
 done
-
-echo "Installing Now Playing Wallpaper ($PLUGIN_ID)"
 
 # Ordered dependency list: command, Arch package.
 DEP_CMDS=(playerctl jq magick curl)
@@ -47,6 +51,17 @@ check_deps() {
 }
 
 check_deps
+
+if [[ "$CHECK_ONLY" == "true" ]]; then
+  if (( ${#missing_cmds[@]} > 0 )); then
+    echo "Missing dependencies: ${missing_cmds[*]}" >&2
+    exit 2
+  fi
+  echo "All dependencies present"
+  exit 0
+fi
+
+echo "Installing Now Playing Wallpaper ($PLUGIN_ID)"
 
 if (( ${#missing_cmds[@]} > 0 )); then
   if [[ "$INSTALL_DEPS" == "false" ]]; then

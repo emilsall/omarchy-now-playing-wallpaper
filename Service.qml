@@ -8,6 +8,15 @@ Item {
 
   readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/now-playing-wallpaper"
   readonly property string stateFile: stateDir + "/active-wallpaper.json"
+  readonly property string cacheDir: Quickshell.env("HOME") + "/.cache/omarchy/now-playing-wallpaper"
+
+  // Only wallpapers the service rendered itself: <md5>_<settings>.jpg
+  // directly in the cache folder. Anything else in the state file is ignored.
+  function renderedPath(path) {
+    var prefix = root.cacheDir + "/"
+    if (path.indexOf(prefix) !== 0) return ""
+    return /^[0-9a-f]{32}_[A-Za-z0-9_-]+\.jpg$/.test(path.substring(prefix.length)) ? path : ""
+  }
   property string wallpaperPath: ""
   property string targetMonitor: ""
 
@@ -122,7 +131,7 @@ Item {
           var state = JSON.parse(raw)
           // targetMonitor first: the wallpaperPath handler snapshots it.
           root.targetMonitor = String(state.monitor || "")
-          root.wallpaperPath = String(state.path || "")
+          root.wallpaperPath = root.renderedPath(String(state.path || ""))
         } catch (e) {
           root.targetMonitor = ""
           root.wallpaperPath = ""

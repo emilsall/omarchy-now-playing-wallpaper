@@ -27,7 +27,7 @@ Panel {
   readonly property string targetMonitor: setting("targetMonitor", "auto")
   readonly property string barSection: setting("barSection", "left")
   readonly property string sources: setting("sources", "music") === "any" ? "any" : "music"
-  readonly property string artworkSource: setting("artworkSource", "best") === "player" ? "player" : "best"
+  readonly property string artworkSource: setting("artworkSource", "player") === "best" ? "best" : "player"
   property var monitorOptions: ["auto", "all"]
   property string placementError: ""
 
@@ -94,8 +94,8 @@ Panel {
     { value: "any", label: "Any media" }
   ]
   readonly property var artworkOptions: [
-    { value: "best", label: "Highest resolution" },
-    { value: "player", label: "From player" }
+    { value: "player", label: "From player" },
+    { value: "best", label: "Highest resolution" }
   ]
   readonly property var sectionOptions: [
     { value: "left", label: "Left" },
@@ -226,8 +226,8 @@ Panel {
             Text {
               width: parent.width
               text: root.depsNeeded
-                ? "Missing packages: " + root.depsMissing + ". Click below to install them — Omarchy will ask for your password."
-                : "The background service that watches music playback is not installed yet."
+                ? "Missing packages: " + root.depsMissing + ". The button below installs them (Omarchy asks for your password), then sets up a user service that watches music playback and a theme-switch hook."
+                : "Not set up yet. The button below installs a user service that watches music playback and a theme-switch hook. It doesn't need your password."
               color: Qt.darker(root.foreground, 1.4)
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
@@ -353,7 +353,7 @@ Panel {
             width: parent.width
             text: root.artworkSource === "best"
               ? "Looks up the original cover (up to 4000 px) on Apple Music, then Deezer, whichever service is playing. Sends the artist and album name to them."
-              : "Uses the player's own cover, at the largest size its server offers (Spotify 1000 px; browsers only about 150 px). No lookups."
+              : "Uses the player's own cover, at the largest size its server offers (Spotify 1000 px; browsers only about 150 px). Nothing is sent to other services. Choose Highest resolution to look covers up on Apple Music and Deezer."
             color: Qt.darker(root.foreground, 1.4)
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
