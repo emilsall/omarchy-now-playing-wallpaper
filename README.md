@@ -47,14 +47,25 @@ which only followed Spotify.
 
 ## Screenshots
 
-### Appearance
-![panel](screenshots/panel.png)
-![dark](screenshots/dark.png)
-![light](screenshots/light.png)
-![full](screenshots/full.png)
-![blur](screenshots/blur1.png)
-![blur](screenshots/blur2.png)
-![Multi-monitor target selection](screenshots/multi-monitor.png)
+The settings panel, over a centered cover with a blurred backdrop:
+
+![Settings panel](screenshots/panel.png)
+
+**Fullscreen** — the cover fills the screen, with the track card:
+
+![Fullscreen](screenshots/full.png)
+
+**Fullscreen with blur:**
+
+![Fullscreen with blur](screenshots/blur-full.png)
+
+**Centered** at 60% of the screen height, on the theme background:
+
+![Centered](screenshots/centered.png)
+
+**Centered with blur** — a blurred copy of the cover as the backdrop:
+
+![Centered with blur](screenshots/blur-centered.png)
 
 ## Requirements
 
