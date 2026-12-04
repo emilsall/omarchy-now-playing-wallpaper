@@ -1,9 +1,9 @@
 #!/bin/bash
-# install.sh — Set up the Spotify Album Wallpaper plugin's background service.
+# install.sh — Set up the Now Playing Wallpaper plugin's background service.
 #
 # Run once after `omarchy plugin add`. Installs missing Arch packages (when
 # invoked with --install-deps, through a polkit password prompt), a systemd
-# user service that watches Spotify playback, and a theme-set hook that keeps
+# user service that watches music playback, and a theme-set hook that keeps
 # the restorable wallpaper reference current.
 #
 # Exit codes:
@@ -14,7 +14,7 @@ set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_ID="$(basename "$PLUGIN_DIR")"
-SERVICE_NAME="omarchy-spotify-wallpaper.service"
+SERVICE_NAME="omarchy-now-playing-wallpaper.service"
 SERVICE_DIR="$HOME/.config/systemd/user"
 
 INSTALL_DEPS=false
@@ -26,7 +26,7 @@ for arg in "$@"; do
   esac
 done
 
-echo "Installing Spotify Album Wallpaper ($PLUGIN_ID)"
+echo "Installing Now Playing Wallpaper ($PLUGIN_ID)"
 
 # Ordered dependency list: command, Arch package.
 DEP_CMDS=(playerctl jq magick curl)
@@ -72,7 +72,7 @@ fi
 
 # Install systemd user service
 mkdir -p "$SERVICE_DIR"
-sed "s|%h/.config/omarchy/plugins/emilsall.spotify-wallpaper|%h/.config/omarchy/plugins/$PLUGIN_ID|" \
+sed "s|%h/.config/omarchy/plugins/emilsall.now-playing-wallpaper|%h/.config/omarchy/plugins/$PLUGIN_ID|" \
   "$PLUGIN_DIR/$SERVICE_NAME" > "$SERVICE_DIR/$SERVICE_NAME"
 
 systemctl --user daemon-reload
@@ -80,7 +80,7 @@ systemctl --user enable --now "$SERVICE_NAME"
 echo "Service installed and started: $SERVICE_NAME"
 
 # Install theme-set hook (keeps the restorable wallpaper reference current)
-omarchy hook install theme-set "$PLUGIN_DIR/spotify-wallpaper-theme-hook.sh"
+omarchy hook install theme-set "$PLUGIN_DIR/now-playing-wallpaper-theme-hook.sh"
 echo "Theme-set hook installed"
 
 echo ""

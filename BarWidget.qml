@@ -7,7 +7,7 @@ import qs.Ui
 
 BarWidget {
   id: root
-  moduleName: "emilsall.spotify-wallpaper"
+  moduleName: "emilsall.now-playing-wallpaper"
 
   readonly property bool enabled: setting("enabled", "On") !== "Off"
   readonly property string cropMode: setting("cropMode", "fullscreen")
@@ -16,7 +16,7 @@ BarWidget {
   readonly property bool blurEffect: setting("blurEffect", "Off") !== "Off"
 
   // --- Background service setup (self-install) ---
-  readonly property string serviceName: "omarchy-spotify-wallpaper.service"
+  readonly property string serviceName: "omarchy-now-playing-wallpaper.service"
   property bool serviceInstalled: false
   property bool installing: false
   property string installOutput: ""
@@ -150,9 +150,9 @@ BarWidget {
     dimmed: !root.enabled
     tooltipText: !root.serviceInstalled
       ? (root.depsMissing !== ""
-         ? "Spotify Wallpaper \u00B7 Dependencies required"
-         : "Spotify Wallpaper \u00B7 Setup required")
-      : root.enabled ? "Spotify Wallpaper \u00B7 " + root.cropMode : "Spotify Wallpaper \u00B7 Disabled"
+         ? "Now Playing Wallpaper \u00B7 Dependencies required"
+         : "Now Playing Wallpaper \u00B7 Setup required")
+      : root.enabled ? "Now Playing Wallpaper \u00B7 " + root.cropMode : "Now Playing Wallpaper \u00B7 Disabled"
 
     onPressed: function(b) {
       if (b === Qt.LeftButton) root.toggle()

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "emilsall.spotify-wallpaper",
-  "name": "Spotify Album Wallpaper",
-  "version": "1.4.8",
+  "id": "emilsall.now-playing-wallpaper",
+  "name": "Now Playing Wallpaper",
+  "version": "1.0.0",
   "author": "Emil Sall",
   "license": "MIT",
-  "description": "Show the currently playing Spotify album art as your desktop wallpaper, with multi-monitor targeting, crop modes, blur, and track info.",
+  "description": "Show the album art of whatever is playing (Spotify, YouTube Music, Apple Music, Tidal, Deezer, any MPRIS player) as your desktop wallpaper, at the highest resolution available, with multi-monitor targeting, crop modes, blur, and track info.",
   "kinds": [
     "bar-widget",
     "service"
@@ -15,8 +15,8 @@
     "service": "Service.qml"
   },
   "barWidget": {
-    "displayName": "Spotify Wallpaper",
-    "description": "Album art wallpaper with selectable multi-monitor targeting, crop modes, blur, and track info.",
+    "displayName": "Now Playing Wallpaper",
+    "description": "Album art of any player as wallpaper, at the highest available resolution, with multi-monitor targeting, crop modes, blur, and track info.",
     "category": "Media",
     "allowMultiple": false,
     "defaultSection": "left",
@@ -28,14 +28,20 @@
       "resetOnClose": "On",
       "blurEffect": "Off",
       "targetMonitor": "auto",
-      "barSection": "left"
+      "barSection": "left",
+      "sources": "music",
+      "artworkSource": "best"
     },
     "schema": [
       {
         "key": "barSection",
         "type": "enum",
         "label": "Bar placement",
-        "options": ["left", "center", "right"],
+        "options": [
+          "left",
+          "center",
+          "right"
+        ],
         "defaultValue": "left",
         "description": "Choose which Omarchy bar section contains the plugin icon. Left is the default."
       },
@@ -50,15 +56,44 @@
         "key": "enabled",
         "type": "enum",
         "label": "Enabled",
-        "options": ["On", "Off"],
+        "options": [
+          "On",
+          "Off"
+        ],
         "defaultValue": "On",
         "description": "When off, the album-art layer is removed and the normal Omarchy wallpaper is revealed."
+      },
+      {
+        "key": "sources",
+        "type": "enum",
+        "label": "Sources",
+        "options": [
+          "music",
+          "any"
+        ],
+        "defaultValue": "music",
+        "description": "music: any player that reports an album (Spotify, YouTube Music, Apple Music, Tidal, Deezer; desktop apps or browsers). any: every playing MPRIS player, including videos."
+      },
+      {
+        "key": "artworkSource",
+        "type": "enum",
+        "label": "Artwork",
+        "options": [
+          "best",
+          "player"
+        ],
+        "defaultValue": "best",
+        "description": "best: look up the original cover on Apple Music, then Deezer (sends artist and album name), falling back to the player's art. player: only the player's own art."
       },
       {
         "key": "cropMode",
         "type": "enum",
         "label": "Crop mode",
-        "options": ["fullscreen", "centered-75", "centered-native"],
+        "options": [
+          "fullscreen",
+          "centered-75",
+          "centered-native"
+        ],
         "defaultValue": "fullscreen",
         "description": "Fullscreen fills the screen with center-cropped art. Centered scales the art to the selected percentage of the shortest screen dimension. Centered native shows art at its native resolution."
       },
@@ -75,7 +110,10 @@
         "key": "showTrackInfo",
         "type": "enum",
         "label": "Show track info",
-        "options": ["On", "Off"],
+        "options": [
+          "On",
+          "Off"
+        ],
         "defaultValue": "On",
         "description": "Display artist, album, and track title on the wallpaper using theme colors."
       },
@@ -83,15 +121,21 @@
         "key": "resetOnClose",
         "type": "enum",
         "label": "Reset on close",
-        "options": ["On", "Off"],
+        "options": [
+          "On",
+          "Off"
+        ],
         "defaultValue": "On",
-        "description": "Remove the album-art layer when Spotify closes or playback stops."
+        "description": "Remove the album-art layer when playback stops or the player closes."
       },
       {
         "key": "blurEffect",
         "type": "enum",
         "label": "Blur effect",
-        "options": ["On", "Off"],
+        "options": [
+          "On",
+          "Off"
+        ],
         "defaultValue": "Off",
         "description": "Blur the album art in fullscreen mode, or use a blurred backdrop behind the art in centered modes."
       }

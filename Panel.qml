@@ -7,7 +7,7 @@ import qs.Ui
 
 Panel {
   id: root
-  moduleName: "emilsall.spotify-wallpaper"
+  moduleName: "emilsall.now-playing-wallpaper"
   manageIpc: false
 
   property var anchorItem: null
@@ -26,6 +26,8 @@ Panel {
   readonly property bool blurEffect: setting("blurEffect", "Off") !== "Off"
   readonly property string targetMonitor: setting("targetMonitor", "auto")
   readonly property string barSection: setting("barSection", "left")
+  readonly property string sources: setting("sources", "music") === "any" ? "any" : "music"
+  readonly property string artworkSource: setting("artworkSource", "best") === "player" ? "player" : "best"
   property var monitorOptions: ["auto", "all"]
   property string placementError: ""
 
@@ -86,6 +88,14 @@ Panel {
     { value: "fullscreen", label: "Fullscreen" },
     { value: "centered-75", label: "Centered" },
     { value: "centered-native", label: "Native" }
+  ]
+  readonly property var sourceOptions: [
+    { value: "music", label: "Music players" },
+    { value: "any", label: "Any media" }
+  ]
+  readonly property var artworkOptions: [
+    { value: "best", label: "Highest resolution" },
+    { value: "player", label: "From player" }
   ]
   readonly property var sectionOptions: [
     { value: "left", label: "Left" },
@@ -166,7 +176,7 @@ Panel {
             PanelHero {
               id: hero
               width: parent.width
-              title: "Spotify Wallpaper"
+              title: "Now Playing Wallpaper"
               meta: root.widgetEnabled ? "ACTIVE" : "DISABLED"
               foreground: root.foreground
               fontFamily: root.fontFamily
@@ -217,7 +227,7 @@ Panel {
               width: parent.width
               text: root.depsNeeded
                 ? "Missing packages: " + root.depsMissing + ". Click below to install them — Omarchy will ask for your password."
-                : "The background service that watches Spotify playback is not installed yet."
+                : "The background service that watches music playback is not installed yet."
               color: Qt.darker(root.foreground, 1.4)
               font.family: root.fontFamily
               font.pixelSize: Style.font.body
@@ -276,6 +286,74 @@ Panel {
               : root.targetMonitor === "all"
                 ? "Album art is shown on every connected monitor."
                 : "Album art is limited to the " + root.targetMonitor + " output."
+            color: Qt.darker(root.foreground, 1.4)
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+
+          PanelSeparator {
+            foreground: root.foreground
+          }
+
+          PanelSectionHeader {
+            text: "SOURCES"
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+
+          ButtonGroup {
+            width: parent.width
+            options: root.sourceOptions
+            value: root.sources
+            foreground: root.foreground
+            background: Commons.Color.popups.background
+            accent: root.accent
+            fontFamily: root.fontFamily
+            fontSize: Style.font.body
+            focusable: false
+            onChanged: function(value) { root.updateSetting("sources", value) }
+          }
+
+          Text {
+            width: parent.width
+            text: root.sources === "any"
+              ? "Any playing player, including browser videos without album details."
+              : "Any player that reports an album: Spotify, YouTube Music, Apple Music, Tidal, Deezer, desktop or web. Videos without album details are ignored."
+            color: Qt.darker(root.foreground, 1.4)
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.bodySmall
+            wrapMode: Text.WordWrap
+          }
+
+          PanelSeparator {
+            foreground: root.foreground
+          }
+
+          PanelSectionHeader {
+            text: "ARTWORK"
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+
+          ButtonGroup {
+            width: parent.width
+            options: root.artworkOptions
+            value: root.artworkSource
+            foreground: root.foreground
+            background: Commons.Color.popups.background
+            accent: root.accent
+            fontFamily: root.fontFamily
+            fontSize: Style.font.body
+            focusable: false
+            onChanged: function(value) { root.updateSetting("artworkSource", value) }
+          }
+
+          Text {
+            width: parent.width
+            text: root.artworkSource === "best"
+              ? "Looks up the original cover (up to 4000 px) on Apple Music, then Deezer, whichever service is playing. Sends the artist and album name to them."
+              : "Uses the player's own cover, at the largest size its server offers (Spotify 1000 px; browsers only about 150 px). No lookups."
             color: Qt.darker(root.foreground, 1.4)
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall

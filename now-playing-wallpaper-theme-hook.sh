@@ -1,10 +1,10 @@
 #!/bin/bash
-# theme-set hook for spotify-wallpaper — saves the new theme's background path
+# theme-set hook for now-playing-wallpaper — saves the new theme's background path
 # so the wallpaper script can restore it even after service restarts.
-STATE_DIR="$HOME/.local/state/omarchy/spotify-wallpaper"
+STATE_DIR="$HOME/.local/state/omarchy/now-playing-wallpaper"
 THEME_WALLPAPER_FILE="$STATE_DIR/theme-wallpaper"
 BACKGROUND_LINK="$HOME/.local/state/omarchy/current/background"
-CACHE_DIR="$HOME/.cache/omarchy/spotify-wallpaper"
+CACHE_DIR="$HOME/.cache/omarchy/now-playing-wallpaper"
 
 mkdir -p "$STATE_DIR"
 

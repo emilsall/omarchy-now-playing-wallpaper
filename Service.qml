@@ -6,7 +6,7 @@ import QtQuick
 Item {
   id: root
 
-  readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/spotify-wallpaper"
+  readonly property string stateDir: Quickshell.env("HOME") + "/.local/state/omarchy/now-playing-wallpaper"
   readonly property string stateFile: stateDir + "/active-wallpaper.json"
   property string wallpaperPath: ""
   property string targetMonitor: ""
@@ -108,7 +108,7 @@ Item {
 
   Process {
     id: stateReader
-    command: ["bash", "-c", "[[ -f \"$1\" ]] && cat -- \"$1\"", "spotify-wallpaper-state", root.stateFile]
+    command: ["bash", "-c", "[[ -f \"$1\" ]] && cat -- \"$1\"", "now-playing-wallpaper-state", root.stateFile]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -154,7 +154,7 @@ Item {
       color: "transparent"
       exclusionMode: ExclusionMode.Ignore
       anchors { top: true; bottom: true; left: true; right: true }
-      WlrLayershell.namespace: "omarchy-spotify-wallpaper"
+      WlrLayershell.namespace: "omarchy-now-playing-wallpaper"
       WlrLayershell.layer: WlrLayer.Background
       WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 

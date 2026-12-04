@@ -1,7 +1,10 @@
 #!/bin/bash
-# spotify-wallpaper.sh — Render Spotify album art for the selected monitor layer.
+# now-playing-wallpaper.sh — Render the album art of whatever is playing (any
+# MPRIS player: Spotify, YouTube Music, Apple Music, Tidal, Deezer, browsers...)
+# onto the selected monitor layer, fetching the highest-resolution cover it can.
 # Reads settings from ~/.config/omarchy/shell.json (the source of truth).
-# Settings: enabled, cropMode, showTrackInfo, resetOnClose, blurEffect, targetMonitor
+# Settings: enabled, cropMode, artworkSize, showTrackInfo, resetOnClose,
+#           blurEffect, targetMonitor, sources, artworkSource
 set -euo pipefail
 
 # The plugin ID is the name of the folder this script lives in, so renames of
@@ -14,8 +17,8 @@ PLUGIN_ID="$(basename "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)")"
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 SELF_MTIME="$(stat -c %Y "$SELF" 2>/dev/null || echo 0)"
 
-STATE_DIR="$HOME/.local/state/omarchy/spotify-wallpaper"
-CACHE_DIR="$HOME/.cache/omarchy/spotify-wallpaper"
+STATE_DIR="$HOME/.local/state/omarchy/now-playing-wallpaper"
+CACHE_DIR="$HOME/.cache/omarchy/now-playing-wallpaper"
 SHELL_JSON="$HOME/.config/omarchy/shell.json"
 THEME_COLORS="$HOME/.local/state/omarchy/current/theme/colors.toml"
 THEME_WALLPAPER_FILE="$STATE_DIR/theme-wallpaper"
@@ -32,30 +35,37 @@ STOP_GRACE=1
 mkdir -p "$STATE_DIR" "$CACHE_DIR"
 
 log() {
-    printf '[spotify-wallpaper] %s\n' "$*" >&2
+    printf '[now-playing-wallpaper] %s\n' "$*" >&2
 }
 
 ACTIVE_PLAYER=""
 
 detect_playing_player() {
-    # Track any MPRIS player with "spotify" in its name (official client,
-    # Omarchy Spotify, ...). Multiple can be registered at once; prefer the
-    # one that is actually playing.
-    local players p status
+    # Any MPRIS player can drive the wallpaper: desktop clients (Spotify,
+    # tidal-hifi, Cider, Pear Desktop, ...) and browsers/web apps alike.
+    # sources=music only accepts players that report an album, which is what
+    # tells a music player apart from a browser tab playing a video;
+    # sources=any accepts every playing player.
+    local sources="${1:-music}" players p status album chosen=""
     players=$(playerctl -l 2>/dev/null || true)
-    ACTIVE_PLAYER=""
     while IFS= read -r p; do
-        [[ -z "$p" ]] && continue
-        case "$(echo "$p" | tr '[:upper:]' '[:lower:]')" in
-            *spotify*) ;;
-            *) continue ;;
-        esac
+        # playerctld is a proxy that mirrors another player; skip duplicates.
+        [[ -z "$p" || "$p" == playerctld ]] && continue
         status=$(playerctl -p "$p" status 2>/dev/null || true)
-        if [[ "$status" == "Playing" ]]; then
-            ACTIVE_PLAYER="$p"
-            return
+        [[ "$status" == "Playing" ]] || continue
+        if [[ "$sources" != "any" ]]; then
+            album=$(playerctl -p "$p" metadata xesam:album 2>/dev/null || true)
+            [[ -n "$album" ]] || continue
         fi
+        # Stay on the player already shown while it keeps playing, so two
+        # players playing at once don't flip the wallpaper back and forth.
+        if [[ "$p" == "$ACTIVE_PLAYER" ]]; then
+            chosen="$p"
+            break
+        fi
+        [[ -z "$chosen" ]] && chosen="$p"
     done <<< "$players"
+    ACTIVE_PLAYER="$chosen"
 }
 
 META_ART="" META_ARTIST="" META_ALBUM="" META_TITLE=""
@@ -102,25 +112,30 @@ read_config() {
     local blur_effect="false"
     local target_monitor="auto"
     local artwork_size=75
+    local sources="music"
+    local artwork_source="best"
     if [[ -f "$SHELL_JSON" ]]; then
         local line
         line=$(jq -r --arg id "$PLUGIN_ID" '
-            ([.bar.layout.left, .bar.layout.center, .bar.layout.right] | flatten
-             | map(select(.id == $id)) | .[0]) // empty
+            # Every layout section: a "center" placement lands in centerEnd.
+            ([.bar.layout[]?] | flatten | map(objects | select(.id == $id)) | .[0]) // empty
             | [(.enabled // "On"), (.cropMode // "fullscreen"),
                (.showTrackInfo // "On"), (.resetOnClose // "On"), (.blurEffect // "Off"),
                (.targetMonitor // "auto"),
-               ((.artworkSize // 75) | tonumber? // 75 | round | if . < 10 then 10 elif . > 100 then 100 else . end)] | @tsv
+               ((.artworkSize // 75) | tonumber? // 75 | round | if . < 10 then 10 elif . > 100 then 100 else . end),
+               (.sources // "music"), (.artworkSource // "best")] | @tsv
         ' "$SHELL_JSON" 2>/dev/null || true)
         if [[ -n "$line" ]]; then
-            IFS=$'\t' read -r enabled crop_mode show_track_info reset_on_close blur_effect target_monitor artwork_size <<< "$line"
+            IFS=$'\t' read -r enabled crop_mode show_track_info reset_on_close blur_effect target_monitor artwork_size sources artwork_source <<< "$line"
         fi
     fi
     [[ "$enabled" == "On" || "$enabled" == "true" ]] && enabled="true" || enabled="false"
     [[ "$show_track_info" == "On" || "$show_track_info" == "true" ]] && show_track_info="true" || show_track_info="false"
     [[ "$reset_on_close" == "On" || "$reset_on_close" == "true" ]] && reset_on_close="true" || reset_on_close="false"
     [[ "$blur_effect" == "On" || "$blur_effect" == "true" ]] && blur_effect="true" || blur_effect="false"
-    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$enabled" "$crop_mode" "$show_track_info" "$reset_on_close" "$blur_effect" "$target_monitor" "$artwork_size"
+    [[ "$sources" == "any" ]] || sources="music"
+    [[ "$artwork_source" == "player" ]] || artwork_source="best"
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' "$enabled" "$crop_mode" "$show_track_info" "$reset_on_close" "$blur_effect" "$target_monitor" "$artwork_size" "$sources" "$artwork_source"
 }
 
 resolve_target_monitor() {
@@ -471,6 +486,201 @@ restore_wallpaper() {
     (sleep 5; rm -f "$CACHE_DIR"/*.jpg) &
 }
 
+# --- Highest-resolution artwork ----------------------------------------------
+#
+# Players hand out small covers: Spotify 640 px, browsers (YouTube Music,
+# Apple Music, Tidal or Deezer on the web) a 96-150 px thumbnail. With
+# artworkSource=best the album is looked up by artist + album on Apple Music's
+# public catalogue (original masters, typically 3000-4000 px) and then Deezer
+# (1900 px), whatever service is actually playing. Lookups are cached per
+# album. If nothing matches, the player's own cover is used, upgraded to the
+# largest size its image server offers (in both modes). artworkSource=player
+# skips the catalogue lookups.
+
+LOOKUP_DIR="$CACHE_DIR/lookup"
+LOOKUP_MISS_TTL_DAYS=7
+
+# jq helpers: match catalogue results to the playing track. Titles are compared
+# without bracketed qualifiers ("(Deluxe Edition)", "[Remastered]"), " - Single"
+# / " - EP" suffixes, case or punctuation. Non-Latin titles that normalize to
+# nothing fall back to a case-insensitive exact comparison.
+JQ_MATCH='
+def norm: ascii_downcase
+  | gsub("\\s*[\\(\\[][^\\)\\]]*[\\)\\]]"; "")
+  | gsub("\\s+-\\s+(single|ep)$"; "")
+  | gsub("&"; "and")
+  | gsub("[^a-z0-9]+"; "");
+def close_enough($a; $b; $ratio):
+  ($a | norm) as $x | ($b | norm) as $y
+  | if $x == "" or $y == "" then ($a | ascii_downcase) == ($b | ascii_downcase)
+    elif $x == $y then true
+    else ([$x, $y] | map(length)) as $l
+      | ($l | min) >= 3 and ($l | min) >= ($l | max) * $ratio
+        and (($x | contains($y)) or ($y | contains($x)))
+    end;
+# Players list several artists as "A, B"; catalogues as "A & B" or "A feat. B".
+def primary: ascii_downcase | split(", ")[0] | split(" & ")[0] | split(" and ")[0]
+  | split(" feat")[0] | split(" ft.")[0] | split(" x ")[0];
+def artist_matches($a; $b):
+  close_enough($a; $b; 0.3)
+  or (($a | primary | norm) as $x | ($b | primary | norm) as $y | $x != "" and $x == $y);
+def track_matches($artist; $album; $a; $b):
+  artist_matches($a; $artist) and close_enough($b; $album; 0.75);
+'
+
+# Strip bracketed qualifiers from a search term; the catalogues match better
+# without "(Remastered 2011)" and the result is verified by JQ_MATCH anyway.
+search_term() {
+    printf '%s %s' "$1" "$2" | sed -E 's/ *[([][^])]*[])]//g; s/ +/ /g'
+}
+
+store_country() {
+    # Apple's catalogue is per storefront; search the user's own first.
+    local cc="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+    cc="${cc%%.*}"; cc="${cc#*_}"
+    [[ "$cc" =~ ^[A-Za-z]{2}$ ]] && printf '%s' "${cc,,}" || printf 'us'
+}
+
+# Prints the original-size cover URL, or nothing. Returns 2 on network failure.
+lookup_apple() {
+    local artist="$1" album="$2" country json url
+    for country in $(store_country) us; do
+        json=$(curl -s --fail --max-time 6 -G 'https://itunes.apple.com/search' \
+            --data-urlencode "term=$(search_term "$artist" "$album")" \
+            --data-urlencode entity=album --data-urlencode limit=25 \
+            --data-urlencode "country=$country" 2>/dev/null) || return 2
+        url=$(jq -r --arg artist "$artist" --arg album "$album" "$JQ_MATCH"'
+            [.results[]? | select(.artworkUrl100 != null)
+             | select(track_matches($artist; $album; .artistName // ""; .collectionName // ""))]
+            | .[0].artworkUrl100 // empty' <<< "$json" 2>/dev/null || true)
+        if [[ -n "$url" ]]; then
+            # 10000x10000 makes Apple serve the original master (it clamps to
+            # the real size); 3000x3000 is the documented maximum fallback.
+            sed -E 's#/[0-9]+x[0-9]+bb\.(jpg|png|webp)$#/10000x10000bb.jpg#' <<< "$url"
+            return 0
+        fi
+        [[ "$country" == us ]] && break
+    done
+    return 0
+}
+
+lookup_deezer() {
+    local artist="$1" album="$2" json url
+    json=$(curl -s --fail --max-time 6 -G 'https://api.deezer.com/search/album' \
+        --data-urlencode "q=$(search_term "$artist" "$album")" \
+        --data-urlencode limit=25 2>/dev/null) || return 2
+    url=$(jq -r --arg artist "$artist" --arg album "$album" "$JQ_MATCH"'
+        [.data[]? | select(.cover_xl != null)
+         | select(track_matches($artist; $album; .artist.name // ""; .title // ""))]
+        | .[0].cover_xl // empty' <<< "$json" 2>/dev/null || true)
+    [[ -n "$url" ]] && sed -E 's#/[0-9]+x[0-9]+-#/1900x1900-#' <<< "$url"
+    return 0
+}
+
+# Cached catalogue lookup for one album. Prints a URL or nothing. Only runs on
+# a track change: set_album_art returns early while nothing has changed.
+lookup_cover() {
+    local artist="$1" album="$2" key cache url status=0
+    [[ -n "$artist" && -n "$album" ]] || return 0
+    key=$(printf '%s|%s' "${artist,,}" "${album,,}" | md5sum | cut -d' ' -f1)
+    cache="$LOOKUP_DIR/$key"
+    if [[ -f "$cache" ]]; then
+        url=$(<"$cache")
+        if [[ "$url" != "-" ]]; then
+            printf '%s' "$url"
+            return 0
+        fi
+        # Remembered miss; retry after a while in case the album was added.
+        [[ -n "$(find "$cache" -mtime +"$LOOKUP_MISS_TTL_DAYS" 2>/dev/null)" ]] || return 0
+    fi
+    mkdir -p "$LOOKUP_DIR"
+    url=$(lookup_apple "$artist" "$album") || status=$?
+    if [[ -z "$url" ]]; then
+        url=$(lookup_deezer "$artist" "$album") || status=$?
+    fi
+    if [[ -n "$url" ]]; then
+        printf '%s' "$url" > "$cache"
+        printf '%s' "$url"
+    elif (( status != 2 )); then
+        # Only a definite "not in either catalogue" is remembered; a network
+        # failure is retried the next time this album starts playing.
+        printf '%s' "-" > "$cache"
+    fi
+}
+
+# The player's own cover at the largest size its image server offers. Unknown
+# hosts and local files are returned unchanged.
+upgrade_art_url() {
+    local url="$1" id
+    case "$url" in
+        https://i.scdn.co/image/ab67616d*)
+            # Spotify: 640 px (b273) -> 1000 px (82c1)
+            id="${url##*/}"
+            printf 'https://i.scdn.co/image/ab67616d000082c1%s' "${id:16}" ;;
+        https://*.mzstatic.com/image/thumb/*)
+            sed -E 's#/[0-9]+x[0-9]+[a-z]*(-[0-9]+)?\.(jpg|png|webp)$#/10000x10000bb.jpg#' <<< "$url" ;;
+        https://*.dzcdn.net/images/cover/*)
+            sed -E 's#/[0-9]+x[0-9]+-#/1900x1900-#' <<< "$url" ;;
+        https://resources.tidal.com/images/*)
+            sed -E 's#/[0-9]+x[0-9]+\.jpg$#/1280x1280.jpg#' <<< "$url" ;;
+        https://lh3.googleusercontent.com/*|https://yt3.ggpht.com/*)
+            sed -E 's#=w[0-9]+-h[0-9]+#=w2000-h2000#' <<< "$url" ;;
+        *) printf '%s' "$url" ;;
+    esac
+}
+
+# Download an image into the cache (keyed by URL) and print its path.
+# Partial or non-image responses are discarded.
+fetch_art() {
+    local url="$1" hash dest
+    if [[ "$url" == file://* ]]; then
+        dest="${url#file://}"
+        [[ -f "$dest" ]] && printf '%s' "$dest"
+        return 0
+    fi
+    [[ "$url" == https://* || "$url" == http://* ]] || return 0
+    hash=$(printf '%s' "$url" | md5sum | cut -d' ' -f1)
+    dest="$CACHE_DIR/${hash}.jpg"
+    if [[ ! -f "$dest" ]]; then
+        curl -sL --fail --max-time 20 "$url" -o "$dest.part" 2>/dev/null \
+            && magick identify "$dest.part" >/dev/null 2>&1 \
+            && mv "$dest.part" "$dest"
+        rm -f "$dest.part"
+    fi
+    [[ -f "$dest" ]] && printf '%s' "$dest"
+    return 0
+}
+
+# Keep the raw-art cache bounded: originals run to several MB each.
+prune_art_cache() {
+    find "$CACHE_DIR" -maxdepth 1 -name '*.jpg' ! -name '*_*' -printf '%T@ %p\n' 2>/dev/null \
+        | sort -rn | tail -n +41 | cut -d' ' -f2- | xargs -r rm -f --
+}
+
+# Resolve the best available cover. Sets ART_PATH and ART_SOURCE_URL.
+ART_PATH="" ART_SOURCE_URL=""
+resolve_art() {
+    local player_url="$1" artist="$2" album="$3" artwork_source="$4" candidate path
+    local candidates=()
+    if [[ "$artwork_source" == "best" ]]; then
+        candidate=$(lookup_cover "$artist" "$album")
+        [[ -n "$candidate" ]] && candidates+=("$candidate")
+    fi
+    # A larger copy from the player's own image server: no third party involved.
+    candidate=$(upgrade_art_url "$player_url")
+    [[ "$candidate" != "$player_url" ]] && candidates+=("$candidate")
+    candidates+=("$player_url")
+    ART_PATH="" ART_SOURCE_URL=""
+    for candidate in "${candidates[@]}"; do
+        path=$(fetch_art "$candidate")
+        if [[ -n "$path" ]]; then
+            ART_PATH="$path" ART_SOURCE_URL="$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
 set_album_art() {
     local art_url="$1"
     local crop_mode="$2"
@@ -481,9 +691,10 @@ set_album_art() {
     local title="$7"
     local target_monitor="$8"
     local artwork_size="${9:-75}"
+    local artwork_source="${10:-best}"
 
     local track_key="${art_url}|${artist}|${album}|${title}"
-    local settings_key="${crop_mode}_${blur_effect}_${show_info}_${target_monitor}_${artwork_size}"
+    local settings_key="${crop_mode}_${blur_effect}_${show_info}_${target_monitor}_${artwork_size}_${artwork_source}"
 
     if [[ -f "$LAST_ART_FILE" ]] && [[ "$(cat "$LAST_ART_FILE")" == "$art_url" ]] && \
        [[ -f "$LAST_SETTINGS_FILE" ]] && [[ "$(cat "$LAST_SETTINGS_FILE")" == "$settings_key" ]] && \
@@ -500,33 +711,16 @@ set_album_art() {
         return
     fi
 
-    local raw_dest=""
-
-    if [[ "$art_url" == https://* ]] || [[ "$art_url" == http://* ]]; then
-        local url_hash
-        url_hash=$(printf '%s' "$art_url" | md5sum | cut -d' ' -f1)
-        local cache_file="$CACHE_DIR/${url_hash}.jpg"
-        if [[ ! -f "$cache_file" ]]; then
-            if ! curl -sL --fail --max-time 10 "$art_url" -o "$cache_file" 2>/dev/null; then
-                log "Warning: failed to download album art from $art_url"
-                return
-            fi
-        fi
-        raw_dest="$cache_file"
-    elif [[ "$art_url" == file://* ]]; then
-        raw_dest="${art_url#file://}"
-        if [[ ! -f "$raw_dest" ]]; then
-            log "Warning: local art file does not exist: $raw_dest"
-            return
-        fi
-    else
-        log "Warning: unrecognized art URL format: $art_url"
+    if ! resolve_art "$art_url" "$artist" "$album" "$artwork_source"; then
+        log "Warning: no usable album art for $title - $artist ($art_url)"
         return
     fi
+    local raw_dest="$ART_PATH"
+    prune_art_cache
 
     if [[ -n "$raw_dest" ]] && [[ -f "$raw_dest" ]]; then
         local url_hash
-        url_hash=$(printf '%s' "$art_url" | md5sum | cut -d' ' -f1)
+        url_hash=$(printf '%s' "$ART_SOURCE_URL" | md5sum | cut -d' ' -f1)
         local final_dest
         final_dest=$(process_image "$raw_dest" "$crop_mode" "$url_hash" "$show_info" "$artist" "$album" "$title" "$blur_effect" "$target_monitor" "$artwork_size")
         if [[ -n "$final_dest" ]] && [[ -f "$final_dest" ]]; then
@@ -536,7 +730,7 @@ set_album_art() {
             printf '%s' "$art_url" > "$LAST_ART_FILE"
             printf '%s' "$settings_key" > "$LAST_SETTINGS_FILE"
             printf '%s' "$track_key" > "$LAST_TRACK_FILE"
-            log "Set album art as wallpaper on $target_monitor: $title - $artist (crop: $crop_mode, info: $show_info, blur: $blur_effect)"
+            log "Set album art as wallpaper on $target_monitor: $title - $artist ($(magick identify -format '%wx%h' "$raw_dest" 2>/dev/null) from ${ART_SOURCE_URL%%\?*}; crop: $crop_mode, info: $show_info, blur: $blur_effect)"
             # Keep the global background layer on the theme wallpaper: after
             # a shell restart mid-playback the background service picks up the
             # art symlink at startup and would paint the art on every monitor.
@@ -563,7 +757,7 @@ fi
 
 capture_theme_wallpaper
 
-spotify_playing=false
+music_playing=false
 was_enabled=true
 prev_settings_key=""
 
@@ -598,17 +792,19 @@ while true; do
     config_blur=$(echo "$config_output" | sed -n '5p')
     config_target=$(echo "$config_output" | sed -n '6p')
     config_artwork_size=$(echo "$config_output" | sed -n '7p')
+    config_sources=$(echo "$config_output" | sed -n '8p')
+    config_artwork_source=$(echo "$config_output" | sed -n '9p')
     resolved_target=$(resolve_target_monitor "$config_target")
     ensure_art_link
 
-    current_settings_key="${config_crop}_${config_blur}_${config_show_info}_${resolved_target}_${config_artwork_size}"
+    current_settings_key="${config_crop}_${config_blur}_${config_show_info}_${resolved_target}_${config_artwork_size}_${config_artwork_source}"
 
     if [[ "$config_enabled" != "true" ]]; then
         if $was_enabled; then
             was_enabled=false
             log "Plugin disabled — removing album-art layer"
             restore_wallpaper
-            spotify_playing=false
+            music_playing=false
         fi
         sleep "$POLL_INTERVAL"
         continue
@@ -619,13 +815,13 @@ while true; do
         log "Plugin re-enabled"
     fi
 
-    if [[ "$current_settings_key" != "$prev_settings_key" ]] && $spotify_playing; then
+    if [[ "$current_settings_key" != "$prev_settings_key" ]] && $music_playing; then
         log "Settings changed ($prev_settings_key -> $current_settings_key) — forcing wallpaper update"
         rm -f "$LAST_ART_FILE" "$LAST_SETTINGS_FILE" "$LAST_TRACK_FILE"
     fi
     prev_settings_key="$current_settings_key"
 
-    if theme_changed && $spotify_playing; then
+    if theme_changed && $music_playing; then
         log "Theme changed — clearing cache and forcing wallpaper update"
         rm -f "$LAST_ART_FILE" "$LAST_SETTINGS_FILE" "$LAST_TRACK_FILE"
         # Defer processed-image cleanup: the currently displayed wallpaper is
@@ -634,15 +830,15 @@ while true; do
         capture_theme_wallpaper
     fi
 
-    detect_playing_player
+    detect_playing_player "$config_sources"
 
     if [[ -n "$ACTIVE_PLAYER" ]]; then
-        if ! $spotify_playing; then
-            spotify_playing=true
+        if ! $music_playing; then
+            music_playing=true
             save_original
             capture_theme_wallpaper
             theme_changed >/dev/null || true
-            log "Spotify playing ($ACTIVE_PLAYER) — switching to album art wallpaper (crop: $config_crop, info: $config_show_info, blur: $config_blur)"
+            log "Playing on $ACTIVE_PLAYER — switching to album art wallpaper (crop: $config_crop, info: $config_show_info, blur: $config_blur)"
         fi
 
         read_track_metadata
@@ -650,7 +846,7 @@ while true; do
         track_key="${art_url}|${artist}|${album}|${title}"
         if [[ -n "$title" ]] && [[ -f "$LAST_TRACK_FILE" ]] \
            && [[ "$(cat "$LAST_TRACK_FILE")" != "$track_key" ]]; then
-            # Track boundary: Spotify can serve the previous track's artUrl
+            # Track boundary: players (Spotify in particular) can serve the previous track's artUrl
             # for a moment after the title changes. Re-read once after a
             # short settle so the art always matches the title that is about
             # to be rendered onto the wallpaper.
@@ -660,28 +856,23 @@ while true; do
         fi
 
         if [[ -n "$art_url" ]]; then
-            set_album_art "$art_url" "$config_crop" "$config_show_info" "$config_blur" "$artist" "$album" "$title" "$resolved_target" "$config_artwork_size"
+            set_album_art "$art_url" "$config_crop" "$config_show_info" "$config_blur" "$artist" "$album" "$title" "$resolved_target" "$config_artwork_size" "$config_artwork_source"
         fi
     else
-        if $spotify_playing; then
+        if $music_playing; then
             # Track changes can briefly drop the MPRIS playing status; wait a
             # moment and re-check before tearing the wallpaper down, so a
             # normal song transition never flashes the theme wallpaper.
             sleep "$STOP_GRACE"
-            detect_playing_player
+            detect_playing_player "$config_sources"
             if [[ -n "$ACTIVE_PLAYER" ]]; then
                 : # playback blip resolved — keep the album art up
             elif [[ "$config_reset_on_close" == "true" ]]; then
-                spotify_playing=false
-                any_player=$(playerctl -l 2>/dev/null | grep -i spotify | head -1 || true)
-                if [[ -z "$any_player" ]]; then
-                    log "Spotify closed — removing album-art layer"
-                else
-                    log "Spotify paused/stopped — removing album-art layer"
-                fi
+                music_playing=false
+                log "Playback stopped — removing album-art layer"
                 restore_wallpaper
             else
-                spotify_playing=false
+                music_playing=false
                 log "Playback stopped — keeping current wallpaper (resetOnClose disabled)"
                 rm -f "$LAST_ART_FILE" "$LAST_SETTINGS_FILE" "$LAST_TRACK_FILE"
             fi

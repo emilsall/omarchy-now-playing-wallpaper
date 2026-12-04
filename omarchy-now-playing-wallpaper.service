@@ -1,15 +1,14 @@
 [Unit]
-Description=Omarchy Spotify Album Art Wallpaper (Multi-Monitor)
+Description=Omarchy Now Playing Wallpaper (album art of any MPRIS player)
 After=graphical-session.target
 Wants=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.config/omarchy/plugins/emilsall.spotify-wallpaper/spotify-wallpaper.sh
+ExecStart=%h/.config/omarchy/plugins/emilsall.now-playing-wallpaper/now-playing-wallpaper.sh
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
-PrivateTmp=true
 
 [Install]
 WantedBy=graphical-session.target

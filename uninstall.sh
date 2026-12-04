@@ -1,15 +1,15 @@
 #!/bin/bash
-# uninstall.sh — Remove the Spotify Album Wallpaper background service and hook.
+# uninstall.sh — Remove the Now Playing Wallpaper background service and hook.
 # Run this before `omarchy plugin remove` (or any time you want to tear down
 # the service without removing the plugin folder).
 set -euo pipefail
 
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVICE_NAME="omarchy-spotify-wallpaper.service"
+SERVICE_NAME="omarchy-now-playing-wallpaper.service"
 SERVICE_DIR="$HOME/.config/systemd/user"
-HOOK_FILE="$HOME/.config/omarchy/hooks/theme-set.d/spotify-wallpaper-theme-hook.sh"
-STATE_DIR="$HOME/.local/state/omarchy/spotify-wallpaper"
-CACHE_DIR="$HOME/.cache/omarchy/spotify-wallpaper"
+HOOK_FILE="$HOME/.config/omarchy/hooks/theme-set.d/now-playing-wallpaper-theme-hook.sh"
+STATE_DIR="$HOME/.local/state/omarchy/now-playing-wallpaper"
+CACHE_DIR="$HOME/.cache/omarchy/now-playing-wallpaper"
 
 # Stop the service first so it cannot re-apply album art after the reset
 systemctl --user disable --now "$SERVICE_NAME" 2>/dev/null || true
@@ -18,7 +18,7 @@ systemctl --user daemon-reload
 echo "Service removed: $SERVICE_NAME"
 
 # Remove the plugin-owned album-art layer now that the service is stopped.
-"$PLUGIN_DIR/spotify-wallpaper.sh" --reset || true
+"$PLUGIN_DIR/now-playing-wallpaper.sh" --reset || true
 
 rm -f "$HOOK_FILE"
 echo "Theme-set hook removed"
