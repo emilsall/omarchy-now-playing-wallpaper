@@ -67,6 +67,11 @@ The settings panel, over a centered cover with a blurred backdrop:
 
 ![Centered with blur](screenshots/blur-centered.png)
 
+**Native with blur**, track info off — the cover at its original size, shrunk
+to fit the screen:
+
+![Native with blur](screenshots/native-blur.png)
+
 ## Requirements
 
 - Omarchy (Quattro shell)
@@ -126,7 +131,7 @@ icon to quickly toggle the plugin on/off.
 | Target monitor | The dropdown lists `auto`, `all`, and every currently connected Hyprland output. `auto` resolves to the focused monitor whenever album art is generated; `all` displays it on every monitor; a named output such as `DP-1` pins it there while other monitors keep their normal Omarchy wallpaper. If a pinned output is unavailable, the next update falls back to the focused output without overwriting the saved selection. |
 | Sources | **Music players** (default): any player that reports an album, desktop app or browser. A browser tab playing a video has no album and is ignored. **Any media**: every playing MPRIS player. |
 | Artwork | **Highest resolution** (default): look up the original cover on Apple Music, then Deezer, falling back to the player's cover. **From player**: only the player's own cover, at the largest size its image server offers; no lookups. See [Privacy](#privacy). |
-| Crop mode | Fullscreen (center-crop fill), Centered (adjustable percentage of the shortest screen dimension), or Native (original art size) — centered modes letterbox on the theme background color. |
+| Crop mode | Fullscreen (center-crop fill), Centered (adjustable percentage of the shortest screen dimension), or Native (original art size, shrunk to fit if larger than the screen) — centered modes letterbox on the theme background color. |
 | Artwork size | In Centered mode, choose 10–100% of the screen's shorter side. Defaults to 75%; saves and applies when the slider is released. |
 | Show track info | Overlay artist, album, and track title using theme colors and the current Omarchy font. |
 | Blur effect | Fullscreen: blur the album art itself. Centered modes: use a blurred, screen-filling copy of the art (dimmed with 30% black) as the backdrop instead of the theme background color. |
@@ -150,8 +155,9 @@ service remains installed but treats the missing bar entry as disabled.
 | Browser / web app players (any service) | 96–150 px |
 
 With **Highest resolution**, the plugin searches Apple Music for the playing
-artist and album, then Deezer, and only accepts a result whose artist and
-album match (ignoring qualifiers such as "(Deluxe Edition)" or
+artist and album, then Deezer — also when Apple's cover is smaller than
+1400 px, keeping whichever is larger — and only accepts a result whose artist
+and album match (ignoring qualifiers such as "(Deluxe Edition)" or
 "[Remastered]"). If neither has the album, it uses the player's cover,
 requesting the largest size from the player's own image server where it knows
 how (Spotify, Apple, Deezer, Tidal, YouTube Music). Results are cached per
@@ -288,6 +294,7 @@ git diff --check
 v1.0.0 - forked from omarchy-spotify-wallpaper 1.4.8: works with any MPRIS player (YouTube Music, Apple Music, Tidal, Deezer, browsers, ...) with a Sources setting, and fetches the highest-resolution cover available (Apple Music originals, then Deezer, then the player's cover at its largest size) with an Artwork setting; the service also finds the widget in the bar's centerBegin / centerEnd sections
 v1.0.1 - installing no longer gets stuck when the shell restarts mid-install (the service file is written last, so an interrupted setup is retried)
 v1.0.2 - removing the plugin with only `omarchy plugin remove` no longer leaves a service that restarts every 5 seconds forever; the README covers cleaning up after it
+v1.0.3 - Native mode shrinks covers larger than the screen instead of cropping them to a slice; when Apple's cover is small (some older albums are only 600 px), Deezer is checked too and the larger cover wins; new screenshots
 
 The changelog of the Spotify-only plugin (v1.0.0–v1.4.8) is in that
 [repository](https://github.com/emilsall/omarchy-spotify-wallpaper#changelog).
