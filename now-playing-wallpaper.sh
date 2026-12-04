@@ -288,7 +288,8 @@ process_image() {
     # processed cache key must include the track text — otherwise a same-album
     # track change would reuse the image with the previous track's title.
     # v4: fix pill alpha order (was drawn fully opaque, not 50% black).
-    local settings_key="${crop_mode}_${blur_effect}_${show_info}_${screen_dims}_${artwork_size}_v6"
+    # v7: Native shrinks covers larger than the screen instead of cropping.
+    local settings_key="${crop_mode}_${blur_effect}_${show_info}_${screen_dims}_${artwork_size}_v7"
     if [[ "$show_info" == "true" ]]; then
         local track_hash
         track_hash=$(printf '%s' "${artist}|${album}|${title}" | md5sum | cut -d' ' -f1)
@@ -334,15 +335,21 @@ process_image() {
             local img_w img_h
             img_w=$(magick identify -format '%w' "$input" 2>/dev/null || echo 0)
             img_h=$(magick identify -format '%h' "$input" 2>/dev/null || echo 0)
-            image_size=$(( img_w < img_h ? img_w : img_h ))
+            # Original pixel size, but never larger than the screen: catalogue
+            # covers run to 3000-4000 px and would otherwise be cropped to a
+            # slice. Shrink-only (">"), so small covers stay pixel-exact.
+            local native_size screen_min
+            native_size=$(( img_w < img_h ? img_w : img_h ))
+            screen_min=$(( screen_w < screen_h ? screen_w : screen_h ))
+            image_size=$(( native_size < screen_min ? native_size : screen_min ))
             if [[ "$blur_effect" == "true" ]]; then
                 magick_args+=(
                     "(" "$input" -resize "${screen_w}x${screen_h}^" -gravity center -extent "${screen_w}x${screen_h}" -blur "0x${blur_radius}" -fill "#000000" -colorize 30 ")"
-                    "(" "$input" ")"
+                    "(" "$input" -resize "${image_size}x${image_size}>" ")"
                     -background "$bg_color" -gravity center -composite
                 )
             else
-                magick_args+=("$input" -background "$bg_color" -gravity center -extent "${screen_w}x${screen_h}")
+                magick_args+=("$input" -resize "${image_size}x${image_size}>" -background "$bg_color" -gravity center -extent "${screen_w}x${screen_h}")
             fi
             ;;
         *)
@@ -499,6 +506,7 @@ restore_wallpaper() {
 
 LOOKUP_DIR="$CACHE_DIR/lookup"
 LOOKUP_MISS_TTL_DAYS=7
+LOOKUP_GOOD_SIZE=1400   # px; smaller catalogue hits are compared with Deezer
 
 # jq helpers: match catalogue results to the playing track. Titles are compared
 # without bracketed qualifiers ("(Deluxe Edition)", "[Remastered]"), " - Single"
@@ -582,7 +590,8 @@ lookup_deezer() {
 lookup_cover() {
     local artist="$1" album="$2" key cache url status=0
     [[ -n "$artist" && -n "$album" ]] || return 0
-    key=$(printf '%s|%s' "${artist,,}" "${album,,}" | md5sum | cut -d' ' -f1)
+    # v2: small Apple hits are now compared with Deezer; re-resolve old entries.
+    key=$(printf 'v2|%s|%s' "${artist,,}" "${album,,}" | md5sum | cut -d' ' -f1)
     cache="$LOOKUP_DIR/$key"
     if [[ -f "$cache" ]]; then
         url=$(<"$cache")
@@ -595,8 +604,15 @@ lookup_cover() {
     fi
     mkdir -p "$LOOKUP_DIR"
     url=$(lookup_apple "$artist" "$album") || status=$?
-    if [[ -z "$url" ]]; then
-        url=$(lookup_deezer "$artist" "$album") || status=$?
+    # Apple's "original" is occasionally an old 600 px upload; when it is
+    # small (or missing), ask Deezer too and keep the larger cover. Both are
+    # downloaded into the art cache, so the winner is not fetched twice.
+    if [[ -z "$url" ]] || (( $(art_min_side "$url") < LOOKUP_GOOD_SIZE )); then
+        local deezer
+        deezer=$(lookup_deezer "$artist" "$album") || status=$?
+        if [[ -n "$deezer" ]] && (( $(art_min_side "$deezer") > $(art_min_side "$url") )); then
+            url="$deezer"
+        fi
     fi
     if [[ -n "$url" ]]; then
         printf '%s' "$url" > "$cache"
@@ -649,6 +665,17 @@ fetch_art() {
     fi
     [[ -f "$dest" ]] && printf '%s' "$dest"
     return 0
+}
+
+# Shorter side in px of the image at a URL (downloading it into the cache), or 0.
+art_min_side() {
+    local path
+    [[ -n "$1" ]] && path=$(fetch_art "$1")
+    if [[ -n "${path:-}" ]]; then
+        magick identify -format '%[fx:min(w,h)]' "$path" 2>/dev/null || echo 0
+    else
+        echo 0
+    fi
 }
 
 # Keep the raw-art cache bounded: originals run to several MB each.
