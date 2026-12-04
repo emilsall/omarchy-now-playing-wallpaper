@@ -70,18 +70,23 @@ if (( ${#missing_cmds[@]} > 0 )); then
   echo "Dependencies installed."
 fi
 
-# Install systemd user service
+# Install theme-set hook (keeps the restorable wallpaper reference current)
+omarchy hook install theme-set "$PLUGIN_DIR/now-playing-wallpaper-theme-hook.sh"
+echo "Theme-set hook installed"
+
+# Install the systemd user service last. The bar widget treats an existing
+# unit file as "installed", so the file only appears (atomically) right before
+# it is enabled: an install interrupted earlier — e.g. by a shell restart,
+# which kills the widget's installer — leaves no unit and is retried on the
+# next widget load.
 mkdir -p "$SERVICE_DIR"
 sed "s|%h/.config/omarchy/plugins/emilsall.now-playing-wallpaper|%h/.config/omarchy/plugins/$PLUGIN_ID|" \
-  "$PLUGIN_DIR/$SERVICE_NAME" > "$SERVICE_DIR/$SERVICE_NAME"
+  "$PLUGIN_DIR/$SERVICE_NAME" > "$SERVICE_DIR/.$SERVICE_NAME.tmp"
+mv "$SERVICE_DIR/.$SERVICE_NAME.tmp" "$SERVICE_DIR/$SERVICE_NAME"
 
 systemctl --user daemon-reload
 systemctl --user enable --now "$SERVICE_NAME"
 echo "Service installed and started: $SERVICE_NAME"
-
-# Install theme-set hook (keeps the restorable wallpaper reference current)
-omarchy hook install theme-set "$PLUGIN_DIR/now-playing-wallpaper-theme-hook.sh"
-echo "Theme-set hook installed"
 
 echo ""
 echo "Done. Enable the bar widget if it is not already visible:"

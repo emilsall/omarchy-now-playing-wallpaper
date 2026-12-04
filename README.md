@@ -263,6 +263,7 @@ git diff --check
 
 ## Changelog
 v1.0.0 - forked from omarchy-spotify-wallpaper 1.4.8: works with any MPRIS player (YouTube Music, Apple Music, Tidal, Deezer, browsers, ...) with a Sources setting, and fetches the highest-resolution cover available (Apple Music originals, then Deezer, then the player's cover at its largest size) with an Artwork setting; the service also finds the widget in the bar's centerBegin / centerEnd sections
+v1.0.1 - installing no longer gets stuck when the shell restarts mid-install (the service file is written last, so an interrupted setup is retried)
 
 The changelog of the Spotify-only plugin (v1.0.0–v1.4.8) is in that
 [repository](https://github.com/emilsall/omarchy-spotify-wallpaper#changelog).
