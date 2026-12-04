@@ -303,6 +303,7 @@ v1.0.2 - removing the plugin with only `omarchy plugin remove` no longer leaves 
 v1.0.3 - Native mode shrinks covers larger than the screen instead of cropping them to a slice; when Apple's cover is small (some older albums are only 600 px), Deezer is checked too and the larger cover wins; new screenshots
 v1.0.4 - Album art stays cached between plays (30 days, 500 MB) instead of being cleared on every pause, and theme switches no longer discard renders; switching tracks is faster: the blur is computed at reduced resolution (about 4× faster), and tracks from the same album reuse the rendered background and only redraw the text
 v1.0.5 - Nothing is installed until you click the setup button in the panel (loading the widget only checks for missing packages); artwork comes from the player by default, and looking covers up on Apple Music and Deezer is opt-in; covers must be JPEG, PNG or WebP under 25 MB and 10000 px, downloads never redirect to plain HTTP, and only wallpapers the plugin rendered reach the shell
+v1.0.6 - Covers already in the cache pass the same checks as new ones (older entries are fetched again), local covers are read with a byte and time limit, and only complete transfers are kept
 
 The changelog of the Spotify-only plugin (v1.0.0–v1.4.8) is in that
 [repository](https://github.com/emilsall/omarchy-spotify-wallpaper#changelog).

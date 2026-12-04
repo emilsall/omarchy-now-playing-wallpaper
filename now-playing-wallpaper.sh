@@ -726,7 +726,8 @@ valid_art_file() {
 # Remote covers: http or https from the player, redirects to https only, at
 # most ART_MAX_BYTES. Local covers (browsers write their thumbnail to /tmp)
 # are copied first, so the decoders only ever read a checked copy that
-# cannot change underneath them.
+# cannot change underneath them. Only complete, successful transfers that
+# pass valid_art_file are kept, and cache hits are checked the same way.
 fetch_art() {
     local url="$1" key="$1" src="" dest
     case "$url" in
@@ -741,21 +742,28 @@ fetch_art() {
     esac
     dest="$CACHE_DIR/$(printf '%s' "$key" | md5sum | cut -d' ' -f1).jpg"
     if [[ -f "$dest" ]]; then
-        touch "$dest"   # recently used: kept by prune_art_cache
-        printf '%s' "$dest"
-        return 0
+        if valid_art_file "$dest"; then
+            touch "$dest"   # recently used: kept by prune_art_cache
+            printf '%s' "$dest"
+            return 0
+        fi
+        rm -f "$dest"   # cached before these checks existed, or damaged
     fi
+    local transferred=false
     if [[ -n "$src" ]]; then
-        local size
-        size=$(stat -c %s -- "$src" 2>/dev/null || echo 0)
-        (( size > 0 && size <= ART_MAX_BYTES )) && cp -- "$src" "$dest.part" 2>/dev/null || true
+        # At most one byte past the cap (which valid_art_file then rejects)
+        # and at most 10 s, so a file that grows or stalls while being read
+        # is not accepted.
+        timeout 10 head -c $(( ART_MAX_BYTES + 1 )) -- "$src" > "$dest.part" 2>/dev/null \
+            && transferred=true
     else
         # --max-filesize also stops transfers without a declared size (curl
-        # 8.4+); valid_art_file re-checks the size of what arrived.
+        # 8.4+) and, like --max-time and HTTP errors, makes curl fail.
         curl -s --fail --location --max-redirs 3 --proto '=http,https' --proto-redir '=https' \
-            --max-time 20 --max-filesize "$ART_MAX_BYTES" -o "$dest.part" "$url" 2>/dev/null || true
+            --max-time 20 --max-filesize "$ART_MAX_BYTES" -o "$dest.part" "$url" 2>/dev/null \
+            && transferred=true
     fi
-    if valid_art_file "$dest.part"; then
+    if $transferred && valid_art_file "$dest.part"; then
         mv "$dest.part" "$dest"
         printf '%s' "$dest"
     fi
