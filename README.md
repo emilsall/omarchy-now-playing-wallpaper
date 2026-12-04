@@ -267,7 +267,7 @@ wallpaper.
 Files it manages:
 
 - `~/.local/state/omarchy/now-playing-wallpaper/` — current layer target, original/theme references, and change-detection state
-- `~/.cache/omarchy/now-playing-wallpaper/` — downloaded and rendered album art (the 40 most recent originals are kept), plus `lookup/` with one small file per album looked up
+- `~/.cache/omarchy/now-playing-wallpaper/` — downloaded covers and rendered wallpapers, kept so that an album you come back to appears at once. Files unused for 30 days are removed, and the least recently used go first once the folder passes 500 MB. `lookup/` holds one small file per album looked up
 - `~/.config/systemd/user/omarchy-now-playing-wallpaper.service` — installed user service
 - `~/.config/omarchy/hooks/theme-set.d/now-playing-wallpaper-theme-hook.sh` — theme hook installed through Omarchy
 
@@ -295,6 +295,7 @@ v1.0.0 - forked from omarchy-spotify-wallpaper 1.4.8: works with any MPRIS playe
 v1.0.1 - installing no longer gets stuck when the shell restarts mid-install (the service file is written last, so an interrupted setup is retried)
 v1.0.2 - removing the plugin with only `omarchy plugin remove` no longer leaves a service that restarts every 5 seconds forever; the README covers cleaning up after it
 v1.0.3 - Native mode shrinks covers larger than the screen instead of cropping them to a slice; when Apple's cover is small (some older albums are only 600 px), Deezer is checked too and the larger cover wins; new screenshots
+v1.0.4 - Album art stays cached between plays (30 days, 500 MB) instead of being cleared on every pause, and theme switches no longer discard renders; switching tracks is faster: the blur is computed at reduced resolution (about 4× faster), and tracks from the same album reuse the rendered background and only redraw the text
 
 The changelog of the Spotify-only plugin (v1.0.0–v1.4.8) is in that
 [repository](https://github.com/emilsall/omarchy-spotify-wallpaper#changelog).

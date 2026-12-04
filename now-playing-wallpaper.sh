@@ -193,6 +193,10 @@ resolve_font() {
     printf '%s' "$file"
 }
 
+short_hash() {
+    printf '%s' "$1" | md5sum | cut -c1-10
+}
+
 sanitize_text() {
     # ImageMagick treats a leading @ as a file reference on some versions.
     local text="$1"
@@ -284,23 +288,26 @@ process_image() {
     local blur_radius=$(( screen_h * 40 / 1080 ))
     [[ $blur_radius -lt 12 ]] && blur_radius=12
 
-    # When track details are shown, the text is baked into the image, so the
-    # processed cache key must include the track text — otherwise a same-album
-    # track change would reuse the image with the previous track's title.
+    # Rendering is cached in two stages. The base (crop, blur, theme
+    # background) depends only on the cover and the settings, so every track
+    # of an album shares it; the track text is then drawn on a copy of it,
+    # which is cheap. Theme colours are part of the keys, so a theme switch
+    # renders afresh without invalidating anything.
     # v4: fix pill alpha order (was drawn fully opaque, not 50% black).
     # v7: Native shrinks covers larger than the screen instead of cropping.
-    local settings_key="${crop_mode}_${blur_effect}_${show_info}_${screen_dims}_${artwork_size}_v7"
-    if [[ "$show_info" == "true" ]]; then
-        local track_hash
-        track_hash=$(printf '%s' "${artist}|${album}|${title}" | md5sum | cut -d' ' -f1)
-        settings_key="${settings_key}_${track_hash}"
-    fi
-    local output="$CACHE_DIR/${url_hash}_${settings_key}.jpg"
+    # v8: two-stage cache; blur computed at reduced resolution.
+    local base_key="${crop_mode}_${blur_effect}_${screen_dims}_${artwork_size}_$(short_hash "$bg_color")_v8"
+    local base="$CACHE_DIR/${url_hash}_${base_key}.jpg"
 
-    if [[ -f "$output" ]]; then
-        printf '%s' "$output"
-        return
-    fi
+    # Blurred, screen-filling backdrop. Blurring at a quarter of the screen
+    # size and scaling up looks the same and is about four times faster.
+    blurred_backdrop() {   # sigma at full resolution
+        local sigma="$1" factor=4
+        while (( factor > 1 && sigma / factor < 3 )); do factor=$(( factor / 2 )); done
+        local small_w=$(( screen_w / factor )) small_h=$(( screen_h / factor ))
+        magick_args+=("$input" -resize "${small_w}x${small_h}^" -gravity center -extent "${small_w}x${small_h}"
+            -blur "0x$(( sigma / factor ))" -resize "${screen_w}x${screen_h}!")
+    }
 
     local magick_args=()
 
@@ -308,9 +315,10 @@ process_image() {
 
     case "$crop_mode" in
         fullscreen)
-            magick_args+=("$input" -resize "${screen_w}x${screen_h}^" -gravity center -extent "${screen_w}x${screen_h}")
             if [[ "$blur_effect" == "true" ]]; then
-                magick_args+=(-blur "0x$(( blur_radius / 2 ))")
+                blurred_backdrop $(( blur_radius / 2 ))
+            else
+                magick_args+=("$input" -resize "${screen_w}x${screen_h}^" -gravity center -extent "${screen_w}x${screen_h}")
             fi
             ;;
         centered-75)
@@ -322,8 +330,9 @@ process_image() {
                 # Blurred, screen-filling copy of the art as the backdrop,
                 # dimmed with 50% black; the sharp art is composited centered
                 # on top of it.
-                magick_args+=(
-                    "(" "$input" -resize "${screen_w}x${screen_h}^" -gravity center -extent "${screen_w}x${screen_h}" -blur "0x${blur_radius}" -fill "#000000" -colorize 30 ")"
+                magick_args+=("(")
+                blurred_backdrop "$blur_radius"
+                magick_args+=(-fill "#000000" -colorize 30 ")"
                     "(" "$input" -resize "${target_size}x${target_size}" ")"
                     -background "$bg_color" -gravity center -composite
                 )
@@ -332,9 +341,8 @@ process_image() {
             fi
             ;;
         centered-native)
-            local img_w img_h
-            img_w=$(magick identify -format '%w' "$input" 2>/dev/null || echo 0)
-            img_h=$(magick identify -format '%h' "$input" 2>/dev/null || echo 0)
+            local img_w=0 img_h=0
+            read -r img_w img_h < <(magick identify -ping -format '%w %h\n' "$input" 2>/dev/null) || true
             # Original pixel size, but never larger than the screen: catalogue
             # covers run to 3000-4000 px and would otherwise be cropped to a
             # slice. Shrink-only (">"), so small covers stay pixel-exact.
@@ -343,8 +351,9 @@ process_image() {
             screen_min=$(( screen_w < screen_h ? screen_w : screen_h ))
             image_size=$(( native_size < screen_min ? native_size : screen_min ))
             if [[ "$blur_effect" == "true" ]]; then
-                magick_args+=(
-                    "(" "$input" -resize "${screen_w}x${screen_h}^" -gravity center -extent "${screen_w}x${screen_h}" -blur "0x${blur_radius}" -fill "#000000" -colorize 30 ")"
+                magick_args+=("(")
+                blurred_backdrop "$blur_radius"
+                magick_args+=(-fill "#000000" -colorize 30 ")"
                     "(" "$input" -resize "${image_size}x${image_size}>" ")"
                     -background "$bg_color" -gravity center -composite
                 )
@@ -357,16 +366,35 @@ process_image() {
             ;;
     esac
 
+    if [[ -f "$base" ]]; then
+        touch "$base"
+    elif ! magick "${magick_args[@]}" -quality 92 "$base" 2>/dev/null; then
+        rm -f "$base"
+        log "Warning: image processing failed, using raw art"
+        printf '%s' "$input"
+        return
+    fi
+    local output="$base"
+
     if [[ "$show_info" == "true" && -n "$title" ]]; then
+        local font_name text_hash
+        font_name=$(resolve_font)
+        text_hash=$(short_hash "${artist}|${album}|${title}|${fg_color}|${dim_fg_color}|${font_name}")
+        output="${base%.jpg}_${text_hash}.jpg"
+        if [[ -f "$output" ]]; then
+            touch "$output"
+            printf '%s' "$output"
+            return
+        fi
+        magick_args=("$base")
         local esc_artist esc_album esc_title
         esc_artist=$(sanitize_text "$artist")
         esc_album=$(sanitize_text "$album")
         esc_title=$(sanitize_text "$title")
 
-        local font_name
-        font_name=$(resolve_font)
         if [[ -z "$font_name" ]]; then
             log "Warning: could not resolve a font file; skipping track info"
+            output="$base"
         else
         local title_size=$(( screen_h * 20 / 1080 ))
         [[ $title_size -lt 13 ]] && title_size=13
@@ -436,14 +464,12 @@ process_image() {
         fi
     fi
 
-    magick_args+=(-quality 90 "$output")
-
-    if magick "${magick_args[@]}" 2>/dev/null; then
-        printf '%s' "$output"
-    else
-        log "Warning: image processing failed, using raw art"
-        printf '%s' "$input"
+    if [[ "$output" != "$base" ]] && ! magick "${magick_args[@]}" -quality 90 "$output" 2>/dev/null; then
+        rm -f "$output"
+        log "Warning: could not draw track info"
+        output="$base"
     fi
+    printf '%s' "$output"
 }
 
 save_original() {
@@ -489,8 +515,7 @@ restore_wallpaper() {
         log "Removed album-art layer; no saved theme wallpaper reference found"
     fi
     rm -f "$ORIGINAL_FILE" "$LAST_ART_FILE" "$LAST_SETTINGS_FILE" "$LAST_TRACK_FILE"
-    # reading the just-replaced image. Deleting it immediately races the fade.
-    (sleep 5; rm -f "$CACHE_DIR"/*.jpg) &
+    # The cache is kept for the next time these albums play (prune_art_cache).
 }
 
 # --- Highest-resolution artwork ----------------------------------------------
@@ -657,7 +682,9 @@ fetch_art() {
     [[ "$url" == https://* || "$url" == http://* ]] || return 0
     hash=$(printf '%s' "$url" | md5sum | cut -d' ' -f1)
     dest="$CACHE_DIR/${hash}.jpg"
-    if [[ ! -f "$dest" ]]; then
+    if [[ -f "$dest" ]]; then
+        touch "$dest"   # recently used: kept by prune_art_cache
+    else
         curl -sL --fail --max-time 20 "$url" -o "$dest.part" 2>/dev/null \
             && magick identify "$dest.part" >/dev/null 2>&1 \
             && mv "$dest.part" "$dest"
@@ -678,10 +705,21 @@ art_min_side() {
     fi
 }
 
-# Keep the raw-art cache bounded: originals run to several MB each.
+# Downloaded covers and rendered wallpapers are kept so that coming back to
+# an album shows it at once. Every use touches the file, so mtime is the
+# last-used time: files unused for ART_CACHE_DAYS are dropped, and beyond
+# ART_CACHE_MB the least recently used go first.
+ART_CACHE_DAYS=30
+ART_CACHE_MB=500
 prune_art_cache() {
-    find "$CACHE_DIR" -maxdepth 1 -name '*.jpg' ! -name '*_*' -printf '%T@ %p\n' 2>/dev/null \
-        | sort -rn | tail -n +41 | cut -d' ' -f2- | xargs -r rm -f --
+    find "$CACHE_DIR" -maxdepth 1 -type f \( -name '*.jpg' -mtime +"$ART_CACHE_DAYS" -o -name '*.part' -mmin +60 \) \
+        -delete 2>/dev/null || true
+    local budget=$(( ART_CACHE_MB * 1024 * 1024 )) total=0 _ size path
+    while read -r _ size path; do
+        total=$(( total + size ))
+        if (( total > budget )); then rm -f -- "$path"; fi
+    done < <(find "$CACHE_DIR" -maxdepth 1 -type f -name '*.jpg' -printf '%T@ %s %p\n' 2>/dev/null | sort -rn)
+    return 0
 }
 
 # Resolve the best available cover. Sets ART_PATH and ART_SOURCE_URL.
@@ -738,12 +776,12 @@ set_album_art() {
         return
     fi
 
+    local started="$EPOCHREALTIME"
     if ! resolve_art "$art_url" "$artist" "$album" "$artwork_source"; then
         log "Warning: no usable album art for $title - $artist ($art_url)"
         return
     fi
     local raw_dest="$ART_PATH"
-    prune_art_cache
 
     if [[ -n "$raw_dest" ]] && [[ -f "$raw_dest" ]]; then
         local url_hash
@@ -757,7 +795,7 @@ set_album_art() {
             printf '%s' "$art_url" > "$LAST_ART_FILE"
             printf '%s' "$settings_key" > "$LAST_SETTINGS_FILE"
             printf '%s' "$track_key" > "$LAST_TRACK_FILE"
-            log "Set album art as wallpaper on $target_monitor: $title - $artist ($(magick identify -format '%wx%h' "$raw_dest" 2>/dev/null) from ${ART_SOURCE_URL%%\?*}; crop: $crop_mode, info: $show_info, blur: $blur_effect)"
+            log "Set album art as wallpaper on $target_monitor: $title - $artist ($(magick identify -format '%wx%h' "$raw_dest" 2>/dev/null) from ${ART_SOURCE_URL%%\?*}; crop: $crop_mode, info: $show_info, blur: $blur_effect; $(( (${EPOCHREALTIME//[.,]/} - ${started//[.,]/}) / 1000 )) ms)"
             # Keep the global background layer on the theme wallpaper: after
             # a shell restart mid-playback the background service picks up the
             # art symlink at startup and would paint the art on every monitor.
@@ -774,6 +812,7 @@ set_album_art() {
             point_background_link "$final_dest"
         fi
     fi
+    prune_art_cache
 }
 
 if [[ "${1:-}" == "--reset" ]]; then
@@ -849,11 +888,10 @@ while true; do
     prev_settings_key="$current_settings_key"
 
     if theme_changed && $music_playing; then
-        log "Theme changed — clearing cache and forcing wallpaper update"
+        log "Theme changed — forcing wallpaper update"
+        # Renders are keyed by theme colours, so this re-renders (or reuses a
+        # render from the last time this theme was active) without deleting.
         rm -f "$LAST_ART_FILE" "$LAST_SETTINGS_FILE" "$LAST_TRACK_FILE"
-        # Defer processed-image cleanup: the currently displayed wallpaper is
-        # one of these files until the re-render below replaces it.
-        (sleep 5; rm -f "$CACHE_DIR"/*_*.jpg) &
         capture_theme_wallpaper
     fi
 
