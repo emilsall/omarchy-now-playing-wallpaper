@@ -45,12 +45,39 @@ log() {
 
 ACTIVE_PLAYER=""
 
+# Dedicated music players, matched against the MPRIS bus name and Identity.
+# Their tracks count as music even without an album: YouTube Music sends none
+# for singles and music videos. Browsers are not listed, so a browser tab
+# still needs an album to count (that is what keeps videos out).
+MUSIC_APPS='spotify|youtube-music|youtube music|tidal|cider|apple music|deezer|qobuz|amberol|rhythmbox|strawberry|clementine|elisa|lollypop|audacious|mpd|ncspot|spotube|psst|quod ?libet|cmus|deadbeef|feishin|supersonic|sonixd|tauon|harmonoid|g4music|gapless|euphonica|plexamp|musicpod|nuclear'
+
+# MPRIS Identity of a player ("Spotify", "com.github.th-ch.youtube-music",
+# "Chromium", ...) in PLAYER_ID. Cached per bus name: it never changes.
+declare -A PLAYER_IDENTITIES=()
+PLAYER_ID=""
+player_identity() {
+    local p="$1" id
+    if [[ -z "${PLAYER_IDENTITIES[$p]+set}" ]]; then
+        id=$(busctl --user get-property "org.mpris.MediaPlayer2.$p" /org/mpris/MediaPlayer2 \
+            org.mpris.MediaPlayer2 Identity 2>/dev/null || true)
+        id=${id#s \"}
+        PLAYER_IDENTITIES[$p]=${id%\"}
+    fi
+    PLAYER_ID=${PLAYER_IDENTITIES[$p]}
+}
+
+is_music_app() {
+    local p="$1"
+    player_identity "$p"
+    [[ "${p,,} ${PLAYER_ID,,}" =~ ($MUSIC_APPS) ]]
+}
+
 detect_playing_player() {
     # Any MPRIS player can drive the wallpaper: desktop clients (Spotify,
     # tidal-hifi, Cider, Pear Desktop, ...) and browsers/web apps alike.
-    # sources=music only accepts players that report an album, which is what
-    # tells a music player apart from a browser tab playing a video;
-    # sources=any accepts every playing player.
+    # sources=music accepts a track that reports an album, or any track from
+    # a dedicated music app; that tells music apart from a browser tab
+    # playing a video. sources=any accepts every playing player.
     local sources="${1:-music}" players p status album chosen=""
     players=$(playerctl -l 2>/dev/null || true)
     while IFS= read -r p; do
@@ -60,7 +87,12 @@ detect_playing_player() {
         [[ "$status" == "Playing" ]] || continue
         if [[ "$sources" != "any" ]]; then
             album=$(playerctl -p "$p" metadata xesam:album 2>/dev/null || true)
-            [[ -n "$album" ]] || continue
+            if [[ -z "$album" ]]; then
+                is_music_app "$p" || continue
+                # A titled track, and not an ad (Spotify: spotify:ad:...).
+                [[ -n "$(playerctl -p "$p" metadata xesam:title 2>/dev/null || true)" ]] || continue
+                [[ "$(playerctl -p "$p" metadata mpris:trackid 2>/dev/null || true)" =~ [:/]ad[:/] ]] && continue
+            fi
         fi
         # Stay on the player already shown while it keeps playing, so two
         # players playing at once don't flip the wallpaper back and forth.
@@ -413,7 +445,8 @@ process_image() {
         [[ $bottom_margin -lt 30 ]] && bottom_margin=30
 
         if [[ "$crop_mode" == "fullscreen" ]]; then
-            local info_text="${esc_artist}  -  ${esc_album}"
+            local info_text="$esc_artist"
+            [[ -n "$esc_album" ]] && info_text="${esc_artist}  -  ${esc_album}"
             local pill_pad_x=$(( screen_h * 40 / 1080 ))
             [[ $pill_pad_x -lt 20 ]] && pill_pad_x=20
             local pill_pad_y=$(( screen_h * 16 / 1080 ))
@@ -445,6 +478,8 @@ process_image() {
                 -annotate "+0+$sub_pill_y" "$info_text"
             )
         else
+            local info_text="$esc_artist"
+            [[ -n "$esc_album" ]] && info_text="${esc_artist}  -  ${esc_album}"
             local image_top image_bottom
             if [[ $image_size -gt 0 ]]; then
                 image_top=$(( (screen_h - image_size) / 2 ))
@@ -465,7 +500,7 @@ process_image() {
                 -font "$font_name" -fill "$fg_color" -pointsize "$title_size" -gravity north
                 -annotate "+0+$text_top" "$esc_title"
                 -fill "$dim_fg_color" -pointsize "$sub_size" -gravity north
-                -annotate "+0+$(( text_top + title_size + line_gap ))" "$esc_artist  -  $esc_album"
+                -annotate "+0+$(( text_top + title_size + line_gap ))" "$info_text"
             )
         fi
         fi
@@ -582,16 +617,19 @@ store_country() {
 }
 
 # Prints the original-size cover URL, or nothing. Returns 2 on network failure.
+# $3 is "album" (match $2 against album names) or "song" (match it against
+# track names, for tracks the player reports without an album).
 lookup_apple() {
-    local artist="$1" album="$2" country json url
+    local artist="$1" name="$2" kind="${3:-album}" country json url field=collectionName
+    [[ "$kind" == song ]] && field=trackName
     for country in $(store_country) us; do
         json=$(curl -s --fail --proto '=https' --max-filesize 2000000 --max-time 6 -G 'https://itunes.apple.com/search' \
-            --data-urlencode "term=$(search_term "$artist" "$album")" \
-            --data-urlencode entity=album --data-urlencode limit=25 \
+            --data-urlencode "term=$(search_term "$artist" "$name")" \
+            --data-urlencode "entity=$kind" --data-urlencode limit=25 \
             --data-urlencode "country=$country" 2>/dev/null) || return 2
-        url=$(jq -r --arg artist "$artist" --arg album "$album" "$JQ_MATCH"'
+        url=$(jq -r --arg artist "$artist" --arg name "$name" --arg field "$field" "$JQ_MATCH"'
             [.results[]? | select(.artworkUrl100 != null)
-             | select(track_matches($artist; $album; .artistName // ""; .collectionName // ""))]
+             | select(track_matches($artist; $name; .artistName // ""; .[$field] // ""))]
             | .[0].artworkUrl100 // empty' <<< "$json" 2>/dev/null || true)
         if [[ -n "$url" ]]; then
             # 10000x10000 makes Apple serve the original master (it clamps to
@@ -605,14 +643,16 @@ lookup_apple() {
 }
 
 lookup_deezer() {
-    local artist="$1" album="$2" json url
-    json=$(curl -s --fail --proto '=https' --max-filesize 2000000 --max-time 6 -G 'https://api.deezer.com/search/album' \
-        --data-urlencode "q=$(search_term "$artist" "$album")" \
+    local artist="$1" name="$2" kind="${3:-album}" json url endpoint=album
+    [[ "$kind" == song ]] && endpoint=track
+    json=$(curl -s --fail --proto '=https' --max-filesize 2000000 --max-time 6 -G "https://api.deezer.com/search/$endpoint" \
+        --data-urlencode "q=$(search_term "$artist" "$name")" \
         --data-urlencode limit=25 2>/dev/null) || return 2
-    url=$(jq -r --arg artist "$artist" --arg album "$album" "$JQ_MATCH"'
-        [.data[]? | select(.cover_xl != null)
-         | select(track_matches($artist; $album; .artist.name // ""; .title // ""))]
-        | .[0].cover_xl // empty' <<< "$json" 2>/dev/null || true)
+    # Albums carry cover_xl themselves, tracks under .album.
+    url=$(jq -r --arg artist "$artist" --arg name "$name" "$JQ_MATCH"'
+        [.data[]? | (.cover_xl // .album.cover_xl) as $cover | select($cover != null)
+         | select(track_matches($artist; $name; .artist.name // ""; .title // "")) | $cover]
+        | .[0] // empty' <<< "$json" 2>/dev/null || true)
     [[ -n "$url" ]] && sed -E 's#/[0-9]+x[0-9]+-#/1900x1900-#' <<< "$url"
     return 0
 }
@@ -620,10 +660,16 @@ lookup_deezer() {
 # Cached catalogue lookup for one album. Prints a URL or nothing. Only runs on
 # a track change: set_album_art returns early while nothing has changed.
 lookup_cover() {
-    local artist="$1" album="$2" key cache url status=0
-    [[ -n "$artist" && -n "$album" ]] || return 0
+    local artist="$1" album="$2" title="${3:-}" key cache url status=0 name="$2" kind=album
+    # No album (YouTube Music singles and music videos): look the track up.
+    [[ -z "$album" ]] && name="$title" kind=song
+    [[ -n "$artist" && -n "$name" ]] || return 0
     # v2: small Apple hits are now compared with Deezer; re-resolve old entries.
-    key=$(printf 'v2|%s|%s' "${artist,,}" "${album,,}" | md5sum | cut -d' ' -f1)
+    if [[ "$kind" == album ]]; then
+        key=$(printf 'v2|%s|%s' "${artist,,}" "${album,,}" | md5sum | cut -d' ' -f1)
+    else
+        key=$(printf 'v2|song|%s|%s' "${artist,,}" "${title,,}" | md5sum | cut -d' ' -f1)
+    fi
     cache="$LOOKUP_DIR/$key"
     if [[ -f "$cache" ]]; then
         url=$(<"$cache")
@@ -635,13 +681,13 @@ lookup_cover() {
         [[ -n "$(find "$cache" -mtime +"$LOOKUP_MISS_TTL_DAYS" 2>/dev/null)" ]] || return 0
     fi
     mkdir -p "$LOOKUP_DIR"
-    url=$(lookup_apple "$artist" "$album") || status=$?
+    url=$(lookup_apple "$artist" "$name" "$kind") || status=$?
     # Apple's "original" is occasionally an old 600 px upload; when it is
     # small (or missing), ask Deezer too and keep the larger cover. Both are
     # downloaded into the art cache, so the winner is not fetched twice.
     if [[ -z "$url" ]] || (( $(art_min_side "$url") < LOOKUP_GOOD_SIZE )); then
         local deezer
-        deezer=$(lookup_deezer "$artist" "$album") || status=$?
+        deezer=$(lookup_deezer "$artist" "$name" "$kind") || status=$?
         if [[ -n "$deezer" ]] && (( $(art_min_side "$deezer") > $(art_min_side "$url") )); then
             url="$deezer"
         fi
@@ -799,10 +845,10 @@ prune_art_cache() {
 # Resolve the best available cover. Sets ART_PATH and ART_SOURCE_URL.
 ART_PATH="" ART_SOURCE_URL=""
 resolve_art() {
-    local player_url="$1" artist="$2" album="$3" artwork_source="$4" candidate path
+    local player_url="$1" artist="$2" album="$3" artwork_source="$4" title="${5:-}" candidate path
     local candidates=()
     if [[ "$artwork_source" == "best" ]]; then
-        candidate=$(lookup_cover "$artist" "$album")
+        candidate=$(lookup_cover "$artist" "$album" "$title")
         [[ -n "$candidate" ]] && candidates+=("$candidate")
     fi
     # A larger copy from the player's own image server: no third party involved.
@@ -851,7 +897,7 @@ set_album_art() {
     fi
 
     local started="$EPOCHREALTIME"
-    if ! resolve_art "$art_url" "$artist" "$album" "$artwork_source"; then
+    if ! resolve_art "$art_url" "$artist" "$album" "$artwork_source" "$title"; then
         log "Warning: no usable album art for $title - $artist ($art_url)"
         return
     fi

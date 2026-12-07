@@ -26,8 +26,8 @@ which only followed Spotify.
 - Album art of any player becomes the desktop wallpaper while music plays
 - The player's cover at the largest size its server offers, or, opt-in,
   original covers from Apple Music, then Deezer
-- **Sources**: only music players (anything that reports an album, which
-  ignores browser videos) or any media at all
+- **Sources**: only music (music apps, and browser tabs that report an
+  album, which ignores browser videos) or any media at all
 - Icon placement can be switched between the left, centre, and right Omarchy
   bar sections; left is the default
 - Multi-monitor targeting from the settings panel:
@@ -130,7 +130,7 @@ icon to quickly toggle the plugin on/off.
 |---------|-------------|
 | Enabled | Master on/off. Turning it off removes the album-art layer and reveals the normal Omarchy wallpaper. |
 | Target monitor | The dropdown lists `auto`, `all`, and every currently connected Hyprland output. `auto` resolves to the focused monitor whenever album art is generated; `all` displays it on every monitor; a named output such as `DP-1` pins it there while other monitors keep their normal Omarchy wallpaper. If a pinned output is unavailable, the next update falls back to the focused output without overwriting the saved selection. |
-| Sources | **Music players** (default): any player that reports an album, desktop app or browser. A browser tab playing a video has no album and is ignored. **Any media**: every playing MPRIS player. |
+| Sources | **Music players** (default): every track from a music app (Spotify, Pear Desktop / YouTube Music, Tidal, Cider, Deezer, Rhythmbox, ...), and browser tabs or web apps that report an album. A browser tab playing a video has no album and is ignored. **Any media**: every playing MPRIS player. |
 | Artwork | **From player** (default): only the player's own cover, at the largest size its image server offers; nothing is sent to other services. **Highest resolution** (opt-in): look up the original cover on Apple Music, then Deezer, falling back to the player's cover. See [Privacy](#privacy). |
 | Crop mode | Fullscreen (center-crop fill), Centered (adjustable percentage of the shortest screen dimension), or Native (original art size, shrunk to fit if larger than the screen) — centered modes letterbox on the theme background color. |
 | Artwork size | In Centered mode, choose 10–100% of the screen's shorter side. Defaults to 75%; saves and applies when the slider is released. |
@@ -159,7 +159,9 @@ With **Highest resolution**, the plugin searches Apple Music for the playing
 artist and album, then Deezer — also when Apple's cover is smaller than
 1400 px, keeping whichever is larger — and only accepts a result whose artist
 and album match (ignoring qualifiers such as "(Deluxe Edition)" or
-"[Remastered]"). If neither has the album, it uses the player's cover,
+"[Remastered]"). A track the player reports without an album (YouTube Music
+does this for singles and music videos) is looked up by artist and track title
+instead. If neither has a match, it uses the player's cover,
 requesting the largest size from the player's own image server where it knows
 how (Spotify, Apple, Deezer, Tidal, YouTube Music). Results are cached per
 album, so each album is looked up once.
@@ -168,8 +170,9 @@ album, so each album is looked up once.
 
 By default (**From player**) the plugin only downloads the cover from the URL
 the player itself provides. **Highest resolution** is opt-in: it sends the
-playing artist and album name (never the track, your account or anything
-else) to Apple's public iTunes Search API and, if Apple has no match or only a
+playing artist and album name (or, for a track reported without an album,
+the artist and track title; never your account or anything else) to Apple's
+public iTunes Search API and, if Apple has no match or only a
 small cover, to Deezer's public API.
 
 Covers are accepted only as JPEG, PNG or WebP of at most 25 MB and
@@ -191,12 +194,16 @@ omarchy restart shell
 
 ### The widget appears but album art does not
 
-Check that the player shows up over MPRIS and reports an album (needed for
-the default **Music players** source):
+Check that the player shows up over MPRIS. With the default **Music players**
+source, a browser or web-app player must also report an album; music apps are
+recognised by the name they register (`Identity`), so a music app that isn't
+recognised behaves like a browser. Switch **Sources** to **Any media** for it,
+or open an issue with its `Identity`:
 
 ```sh
 playerctl -l
 playerctl -p <player> metadata
+busctl --user get-property org.mpris.MediaPlayer2.<player> /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2 Identity
 ```
 
 Then check the dependencies and the user service:
@@ -252,7 +259,7 @@ rm -rf ~/.local/state/omarchy/now-playing-wallpaper ~/.cache/omarchy/now-playing
 
 A small systemd user service polls MPRIS every two seconds through `playerctl`.
 It picks a playing player (skipping the `playerctld` proxy and, with the
-**Music players** source, anything without an album), and sticks with it
+**Music players** source, browser tabs without an album), and sticks with it
 while it keeps playing. On each track change it resolves the best cover as
 described above, then uses ImageMagick to render the selected crop, blur, and
 track information at the target output's physical dimensions.
@@ -304,6 +311,7 @@ v1.0.3 - Native mode shrinks covers larger than the screen instead of cropping t
 v1.0.4 - Album art stays cached between plays (30 days, 500 MB) instead of being cleared on every pause, and theme switches no longer discard renders; switching tracks is faster: the blur is computed at reduced resolution (about 4× faster), and tracks from the same album reuse the rendered background and only redraw the text
 v1.0.5 - Nothing is installed until you click the setup button in the panel (loading the widget only checks for missing packages); artwork comes from the player by default, and looking covers up on Apple Music and Deezer is opt-in; covers must be JPEG, PNG or WebP under 25 MB and 10000 px, downloads never redirect to plain HTTP, and only wallpapers the plugin rendered reach the shell
 v1.0.6 - Covers already in the cache pass the same checks as new ones (older entries are fetched again), local covers are read with a byte and time limit, and only complete transfers are kept
+v1.0.7 - Tracks a music app reports without an album (YouTube Music singles and music videos) are no longer skipped by the Music players source; Highest resolution looks them up by artist and track title, and the track info shows just the artist
 
 The changelog of the Spotify-only plugin (v1.0.0–v1.4.8) is in that
 [repository](https://github.com/emilsall/omarchy-spotify-wallpaper#changelog).

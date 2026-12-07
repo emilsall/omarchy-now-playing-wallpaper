@@ -319,7 +319,7 @@ Panel {
             width: parent.width
             text: root.sources === "any"
               ? "Any playing player, including browser videos without album details."
-              : "Any player that reports an album: Spotify, YouTube Music, Apple Music, Tidal, Deezer, desktop or web. Videos without album details are ignored."
+              : "Music apps (Spotify, YouTube Music, Tidal, Cider, ...) and browser tabs that report an album. Browser videos are ignored."
             color: Qt.darker(root.foreground, 1.4)
             font.family: root.fontFamily
             font.pixelSize: Style.font.bodySmall
@@ -352,7 +352,7 @@ Panel {
           Text {
             width: parent.width
             text: root.artworkSource === "best"
-              ? "Looks up the original cover (up to 4000 px) on Apple Music, then Deezer, whichever service is playing. Sends the artist and album name to them."
+              ? "Looks up the original cover (up to 4000 px) on Apple Music, then Deezer, whichever service is playing. Sends them the artist and album name (or track title when there is no album)."
               : "Uses the player's own cover, at the largest size its server offers (Spotify 1000 px; browsers only about 150 px). Nothing is sent to other services. Choose Highest resolution to look covers up on Apple Music and Deezer."
             color: Qt.darker(root.foreground, 1.4)
             font.family: root.fontFamily
